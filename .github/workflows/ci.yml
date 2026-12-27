@@ -40,3 +40,5 @@ jobs:
         run: npm run migrate:check
       - name: Tests
         run: npm test
+      - name: Sample questions against the rules of the game
+        run: node ../tools/check.mjs ../examples/arena-sample/questions.jsonl

@@ -1,39 +1,74 @@
 # Adaptive Riichi Platform
 
-An open-source Node.js platform for adaptive Riichi Mahjong examinations,
-untimed practice, administration, response collection, ranking, and
-anti-abuse analysis.
+A Node.js web app for riichi mahjong, covering a reading arena against a machine
+team, untimed tile-efficiency practice, an adaptive exam, rankings, and an admin
+backend.
 
-## Repository scope
+| Module | What it is |
+|---|---|
+| Reading arena, `/arena` | People and a machine team read the same positions and answer separately. Twelve kinds of question: which tiles deal in, who is tenpai, which yaku a hand has, which tiles it holds, what is left in the wall, and what the hand pays. Every answer is scored at once, with an explanation of the points. |
+| Practice, `/practice` | Open, untimed tile-efficiency practice: which tile to discard. |
+| Examination, `/exam` | An adaptive tile-efficiency test. Off by default. |
+| Administration, `/admin` | Live rounds, players, questions, and site settings. |
 
-This repository contains the reusable application and deployment framework.
-It intentionally does **not** contain any production question bank, answer
-key, research image, questionnaire response, examination result, practice
-response, statistics export, database, backup, credential, or API token.
+The pages are in Chinese.
 
-Private content is supplied at runtime through read-only mounts and environment
-configuration. The public application must remain usable with independently
-created data conforming to the documented schemas.
+## Scope
+
+This repository has the web application, tools, and deployment templates. It
+does not include any private question banks, answer keys, question images, user
+data, exports, databases, backups, or secrets.
+
+The machine team and its weights are not included yet. The research behind them
+is still in progress, and they may be added later.
+
+When running your own instance, you supply your own question banks and config at
+runtime via environment variables and read-only mounts, using the formats
+documented in `docs/`.
+
+## Try it
+
+Requires Node.js 25 or later.
+
+```bash
+git clone https://github.com/feierbuqiu/adaptive-riichi-platform.git
+cd adaptive-riichi-platform/app
+npm ci
+npm run demo
+```
+
+Open http://localhost:3000. Only this computer can reach the site, and
+everything it writes is in `app/data/demo`. Stop the server and delete that folder to
+start over.
+
+The demo runs on 24 sample questions, enough to try a round of ten or twenty. They
+come from 30 games that AI players played among themselves, not from a private
+question bank. The opponent in them exists for demonstration only and says
+nothing about the strength of the machine team: it treats every hidden hand that
+fits what can be seen as equally likely and counts them.
 
 ## Architecture
 
-- Node.js modular monolith
-- SQLite persistence
-- Native HTML, CSS, and JavaScript clients
-- Caddy reverse proxy
-- Docker Compose deployment
-- Server-side scoring, authorization, rate limiting, and audit controls
+- Single Node.js service with SQLite storage
+- Plain HTML, CSS, and JavaScript on the front end
+- Caddy reverse proxy and Docker Compose templates for deployment
+- Server-side scoring, access control, rate limiting, and anti-abuse checks
+
+In the arena the server owns everything: the browser gets one question at a time,
+and the answer to it only afterwards. The machine team's answers are sealed with a
+salted hash when a round starts, and the page checks the seal when the round ends.
 
 ## Repository layout
 
 ```text
 .github/workflows/      Continuous integration (checks, migration check, tests, tree guard)
-app/                     Application source, browser clients, scripts, and tests
-app/migrations/          Ordered, immutable SQL schema migrations
-assets/mahjong-tiles/   Public Mahjong SVG assets and demos
-deploy/                  Public Caddy and Docker Compose templates
-docs/                    Data contracts and signed-release evidence
-examples/                Safe example runtime data
+app/                    Application source, browser clients, scripts, and tests
+app/migrations/         Ordered, immutable SQL schema migrations
+assets/mahjong-tiles/   Public Mahjong SVG assets and a preview page
+deploy/                 Public Caddy and Docker Compose templates
+docs/                   Question bank formats
+examples/               Safe example runtime data
+tools/                  Which hands, waits, yaku, and payments the visible tiles allow
 ```
 
 ## Local checks
@@ -43,28 +78,45 @@ cd app
 npm run check
 npm run migrate:check
 npm test
+node ../tools/check.mjs ../examples/arena-sample/questions.jsonl
 ```
 
 Migrations are applied automatically on startup and can be inspected or applied
-explicitly with `npm run migrate:status` and `npm run migrate`.
+explicitly with `npm run migrate:status` and `npm run migrate`. A database made
+by the version of June 2026 cannot be upgraded, because the first migrations have
+changed since: startup stops with `checksum drift`. Begin with a new database.
 
-Copy `app/.env.example` to `app/.env`, provide a private practice bank and any
-optional examination assets, then use `deploy/docker-compose.example.yml` as
-the deployment starting point.
+To run your own site, copy `app/.env.example` to `app/.env`, provide a private
+practice bank ([format](docs/practice-bank-schema.md)), an arena bank
+([format](docs/arena-questions.md)), and any optional examination assets, then
+use `deploy/docker-compose.example.yml` as the deployment starting point.
+[`deploy/README.md`](deploy/README.md) describes the steps.
 
-## Data boundary
+## Keeping private data out of git
 
-Never commit real question banks, answers, user data, SQLite files, `.env`
-files, deployment archives, backups, SSH keys, or cloud credentials. The root
-`.gitignore` uses an allowlist so unrelated workspace files remain private.
+The root `.gitignore` uses an allowlist so local files (question banks, SQLite
+databases, `.env`, backups, and anything else outside the public tree) stay
+untracked by default. `app/scripts/guard-public-tree.mjs` checks the tracked paths
+again in CI. Neither looks inside files, so read what you stage.
 
-## Repository integrity
+## Signed commits
 
-All commits and annotated tags on the default branch are expected to use SSH
-signatures and appear as **Verified** on GitHub. Push access uses a separate SSH
-authentication key.
+Commits and tags on `main` are signed with SSH and should show as **Verified**
+on GitHub.
+
+## Use of AI
+
+This project was built largely by AI: models from Anthropic, OpenAI, and Google,
+used side by side. The author coordinated the work and reviewed it.
 
 ## License
 
-Application code is released under the MIT License. Third-party Mahjong SVG
-assets retain the terms recorded in `assets/mahjong-tiles/NOTICE.md`.
+Two licenses apply, to different files:
+
+- the application code, the documentation, the clue table, and the sample
+  questions: MIT License (`LICENSE`);
+- the Mahjong tile images in `assets/mahjong-tiles/tiles/`: GNU General Public
+  License v3.0 (`assets/mahjong-tiles/LICENSE`). They come from
+  [WarL0ckNet/tile-art](https://github.com/WarL0ckNet/tile-art), based on icons by
+  [Martin Persson](https://martinpersson.org). `assets/mahjong-tiles/NOTICE.md`
+  lists the origin and every change.

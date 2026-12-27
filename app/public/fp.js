@@ -1,7 +1,7 @@
 /*
- * Client fingerprint collector — Package B (REMEDIATION_PLAN.md §4.5).
+ * Client fingerprint collector.
  * Collects low-entropy device signals + WebGL vendor/renderer only.
- * Does NOT use canvas/audio/font enumeration (high-entropy, excluded by D3=B).
+ * Does NOT use canvas/audio/font enumeration, which identify a device far more closely.
  * Self-contained, defensive, non-blocking; fails silently.
  */
 (function () {

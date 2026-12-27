@@ -1,4 +1,4 @@
-// OPS-005 / ENG-005: request identifiers and structured, redacted access logging.
+// Request identifiers and structured, redacted access logging.
 //
 // Each request gets a stable id surfaced as the X-Request-Id response header and included
 // in error envelopes. Access logs are single JSON lines on stdout (captured by the

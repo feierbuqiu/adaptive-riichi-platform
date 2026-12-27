@@ -1,7 +1,7 @@
-# Practice bank contract
+# Practice bank format
 
-The practice bank is a private runtime directory. It contains a public-format
-configuration file and a JSON Lines question source.
+A practice bank is a local directory supplied at runtime, containing a
+`bank.config.json` file and a JSON Lines question file.
 
 ## `bank.config.json`
 
@@ -30,20 +30,27 @@ Each line contains one object:
 {
   "id": 1,
   "annotation": {
-    "scene": {},
-    "dora_indicators": "1m",
-    "hand": "123456789m123p1z",
-    "draw": "1z",
+    "scene": { "round_wind": "东", "round_number": 1, "seat_wind": "南", "turn": 6 },
+    "dora_indicators": "1z",
+    "hand": "4789m2555p34567s",
+    "draw": "5m",
     "melds": []
   },
   "answer": {
     "answer_action": "discard",
-    "answer_tile": "1z",
+    "answer_tile": "2p",
     "public_practice_eligible": true,
     "is_disputed": false
   }
 }
 ```
 
-Tile values use MPSZ notation. Production banks and answer keys must remain in
-private storage and be mounted read-only through `PRACTICE_BANK_ROOT`.
+- `id` is a positive whole number, used once.
+- `scene` is shown above the hand as it is written here.
+- `answer_action` is `discard`, `riichi` (discard `answer_tile` and declare), or
+  `kan` (a concealed kan of `answer_tile`).
+- Only questions with `public_practice_eligible` true and `is_disputed` false are
+  asked; `expectedUsableQuestions` counts those.
+
+Tile values use MPSZ notation. Keep the bank directory outside any public web
+root and point `PRACTICE_BANK_ROOT` to it (mounted read-only in production).

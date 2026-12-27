@@ -74,3 +74,20 @@ test("restore-check fails on a corrupt backup", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a path without a database is no backup, and an empty file is no backup of this application", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backup-missing-"));
+  const missing = path.join(dir, "nowhere.sqlite"), copy = path.join(dir, "copy.sqlite"), empty = path.join(dir, "empty.sqlite");
+  try {
+    const backup = run("backup-db.mjs", [copy], { DB_PATH: missing });
+    assert.notEqual(backup.status, 0);
+    assert.match(backup.stderr, /Database not found/);
+    assert.deepEqual([missing, copy].map((file) => fs.existsSync(file)), [false, false]);
+    const nothing = new DatabaseSync(empty);
+    nothing.exec("VACUUM");
+    nothing.close();
+    assert.notEqual(run("restore-check.mjs", [empty], {}).status, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

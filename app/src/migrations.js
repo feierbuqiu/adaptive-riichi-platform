@@ -1,12 +1,12 @@
-// Ordered, immutable database migrations with a recorded ledger (ENG-003).
+// Ordered, immutable database migrations with a recorded ledger.
 //
 // Every migration is a numbered `NNN_name.sql` file under app/migrations/. They are
 // applied in filename order and recorded in the `schema_migrations` table. Applied
 // migrations are immutable: if a file's content changes after it was applied, the
 // runner refuses to continue (checksum drift) — add a new numbered migration instead.
 //
-// All current baseline migrations use `IF NOT EXISTS`, so applying them to an existing
-// production database is a safe no-op that only records the ledger rows. Checksums are
+// All current baseline migrations use `IF NOT EXISTS`, so applying them to a database that
+// already has the tables is a safe no-op that only records the ledger rows. Checksums are
 // computed over newline-normalized content so they are identical on Windows, Linux, and
 // inside the container image.
 

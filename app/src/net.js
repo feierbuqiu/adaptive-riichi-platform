@@ -1,8 +1,10 @@
-// Client network identity and user-agent parsing (ENG-002 extraction from server.js).
+// Client network identity and user-agent parsing.
 //
-// clientIp trusts CF-Connecting-IP because the origin security group only admits
-// Cloudflare's address ranges (the public cannot reach the origin directly). createNet
+// clientIp believes the address headers of a request. That is only safe behind a reverse proxy
+// that replaces whatever a visitor sends under these names; deploy/README.md says how. createNet
 // binds the secret used to salt the soft device hash.
+
+const { isIPv6 } = require("node:net");
 
 function clientIp(req) {
   const cf = req.headers["cf-connecting-ip"];
@@ -54,4 +56,15 @@ function createNet({ sha, secret }) {
   return { clientIp, ipPrefixOf, parseUserAgent, deviceHash };
 }
 
-module.exports = { createNet, clientIp, ipPrefixOf, parseUserAgent };
+// One household or one phone: a whole IPv4 address, or the /64 an IPv6 connection owns.
+function addressBlock(ip) {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1];
+  if (!isIPv6(ip)) return ip || "noip";
+  const [head, tail] = ip.toLowerCase().split("%")[0].split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) groups.push(...Array(Math.max(0, 8 - groups.length - (tail ? tail.split(":").length : 0))).fill("0"), ...(tail ? tail.split(":") : []));
+  return `${groups.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
+module.exports = { createNet, clientIp, ipPrefixOf, parseUserAgent, addressBlock };

@@ -6,8 +6,7 @@
     sampleStatus: "not_started",
     nickname: null,
     defaultNickname: "逍遥雀士",
-    nicknameReviewRemaining: 2,
-    nicknameReviewLocked: false,
+    nicknameLocked: false,
     hasResult: false,
     activeAttemptId: null,
     attemptId: null,
@@ -129,7 +128,7 @@
   }
 
   function tierClass(tier) {
-    const map = { "见习": "t0", "初心": "t1", "雀士": "t2", "雀杰": "t3", "雀豪": "t4", "雀圣": "t5", "魂天": "t6" };
+    const map = { "见习": "t0", "入门": "t1", "初级": "t2", "中级": "t3", "高级": "t4", "专家": "t5", "顶尖": "t6" };
     return map[tier] || "t0";
   }
 
@@ -190,8 +189,7 @@
     state.sampleStatus = me.sampleStatus;
     state.nickname = me.nickname;
     state.defaultNickname = me.defaultNickname || state.defaultNickname;
-    state.nicknameReviewRemaining = me.nicknameReviewRemaining == null ? state.nicknameReviewRemaining : me.nicknameReviewRemaining;
-    state.nicknameReviewLocked = Boolean(me.nicknameReviewLocked);
+    state.nicknameLocked = Boolean(me.nicknameLocked);
     state.hasResult = me.hasResult;
     state.activeAttemptId = me.activeAttemptId;
     return me;
@@ -211,7 +209,6 @@
     rank.textContent = String(entry.rank);
     const name = document.createElement("span");
     name.className = "br-name";
-    name.textContent = entry.nickname || "匿名玩家";
     name.textContent = entry.nickname || state.defaultNickname;
     const tier = document.createElement("span");
     tier.className = `br-tier ${tierClass(entry.tier)}`;
@@ -573,7 +570,7 @@
     const tier = result.tier || result.level || "见习";
     els.tierBadge.textContent = tier;
     els.tierBadge.className = `tier-badge ${tierClass(tier)}`;
-    if (tier === "雀圣" || tier === "魂天") fireConfetti();
+    if (tier === "专家" || tier === "顶尖") fireConfetti();
     animateScore(typeof result.abilityIndex === "number" ? result.abilityIndex : result.abilityIndex);
     els.rankLabel.textContent = result.rank || "";
     els.resultMessage.textContent = result.message || "";
@@ -594,8 +591,8 @@
 
     // nickname
     els.nicknameInput.value = state.nickname || "";
-    els.nicknameInput.disabled = state.nicknameReviewLocked;
-    els.nicknameSaveBtn.disabled = state.nicknameReviewLocked;
+    els.nicknameInput.disabled = state.nicknameLocked;
+    els.nicknameSaveBtn.disabled = state.nicknameLocked;
     setMessage(els.nicknameMsg, "");
 
     // share
@@ -623,24 +620,7 @@
 
   async function saveNickname() {
     const value = els.nicknameInput.value.trim();
-    try {
-      const res = await api("/api/user/nickname", { method: "POST", body: { nickname: value } });
-      state.nickname = res.nickname;
-      setMessage(els.nicknameMsg, res.nickname ? "已保存，排行榜将显示该昵称。" : "已设为匿名。", "ok");
-      state.board = null; // force reload next time
-    } catch (err) {
-      setMessage(els.nicknameMsg, err.message, "error");
-    }
-  }
-
-  async function saveNickname() {
-    const value = els.nicknameInput.value.trim();
-    if (state.nicknameReviewLocked) {
-      setMessage(els.nicknameMsg, `名称暂时无法修改，已为你使用默认名称“${state.defaultNickname}”。`, "error");
-      els.nicknameInput.disabled = true;
-      els.nicknameSaveBtn.disabled = true;
-      return;
-    }
+    if (state.nicknameLocked) return;
     els.nicknameInput.disabled = true;
     els.nicknameSaveBtn.disabled = true;
     const oldText = els.nicknameSaveBtn.textContent;
@@ -650,28 +630,22 @@
       const res = await api("/api/user/nickname", { method: "POST", body: { nickname: value } });
       state.nickname = res.nickname || null;
       state.defaultNickname = res.defaultNickname || state.defaultNickname;
-      state.nicknameReviewRemaining = res.nicknameReviewRemaining == null ? state.nicknameReviewRemaining : res.nicknameReviewRemaining;
-      state.nicknameReviewLocked = Boolean(res.nicknameReviewLocked || res.locked);
-      if (res.ok && res.approved) {
+      state.nicknameLocked = Boolean(res.nicknameLocked);
+      if (res.saved) {
         setMessage(els.nicknameMsg, "名称已保存，将显示在排行榜。", "ok");
       } else if (res.ok) {
-        setMessage(els.nicknameMsg, "已设为匿名。", "ok");
+        setMessage(els.nicknameMsg, "改回默认的名字了。", "ok");
       } else {
-        setMessage(els.nicknameMsg, res.message || "哎呀，这个名字暂时用不了，换一个试试吧～", "error");
+        setMessage(els.nicknameMsg, res.message, "error");
       }
-      els.nicknameInput.value = state.nickname || "";
+      els.nicknameInput.value = res.proposed || state.nickname || "";
       state.board = null;
     } catch (err) {
       setMessage(els.nicknameMsg, err.message, "error");
     } finally {
       els.nicknameSaveBtn.textContent = oldText;
-      if (state.nicknameReviewLocked) {
-        els.nicknameInput.disabled = true;
-        els.nicknameSaveBtn.disabled = true;
-      } else {
-        els.nicknameInput.disabled = false;
-        els.nicknameSaveBtn.disabled = false;
-      }
+      els.nicknameInput.disabled = state.nicknameLocked;
+      els.nicknameSaveBtn.disabled = state.nicknameLocked;
     }
   }
 

@@ -1,15 +1,16 @@
-// Release smoke test (P1 release pipeline).
+// Release smoke test.
 //
 // Verifies the externally observable security boundaries against a running origin. Works
-// both locally (against a spawned server) and on the production host (against localhost
+// both locally (against a spawned server) and on the server itself (against localhost
 // with the real Host headers), so the same checks gate every deploy.
 //
 // Environment:
-//   SMOKE_BASE_URL          origin to hit, e.g. http://127.0.0.1:3000 or https://test.feierbuqiu.uk
+//   SMOKE_BASE_URL          origin to hit, e.g. http://127.0.0.1:3000 or https://example.com
 //   SMOKE_PUBLIC_HOST       Host header for the user site (default: derived from SMOKE_BASE_URL)
 //   SMOKE_ADMIN_HOST        Host header for the admin site (optional; enables admin checks)
 //   SMOKE_CHECK_UNKNOWN_HOST=1   also assert an unknown Host returns 421 (only valid when
-//                                hitting the origin directly, e.g. on the production box)
+//                                hitting the origin directly, e.g. on the server itself)
+//   SMOKE_ARENA=1           also check the reading arena (needs ARENA_BANK_ROOT on the server)
 
 import http from "node:http";
 import https from "node:https";
@@ -48,7 +49,12 @@ function request(pathname, { host, method = "GET" } = {}) {
 
 const checks = [
   { name: "user home 200", run: () => request("/", { host: publicHost }), expect: (r) => r.status === 200 },
-  { name: "user practice 200", run: () => request("/practice", { host: publicHost }), expect: (r) => r.status === 200 },
+  // An administrator can close the practice module. Open or closed, the page and its API have to agree.
+  {
+    name: "user practice open (200) or closed (403), page and API alike",
+    run: async () => { const page = await request("/practice", { host: publicHost }); return { ...page, api: await request("/api/practice/status", { host: publicHost }) }; },
+    expect: (r) => (r.status === 200 && r.api.status === 401) || (r.status === 403 && r.api.status === 403 && JSON.parse(r.api.body).code === "PRACTICE_DISABLED"),
+  },
   { name: "admin path on user host 404", run: () => request("/admin", { host: publicHost }), expect: (r) => r.status === 404 },
   { name: "user write without CSRF 403", run: () => request("/api/attempts/start", { host: publicHost, method: "POST" }), expect: (r) => r.status === 403 },
   // Tile assets must actually serve at the origin — catches a missing/mis-mounted tile
@@ -68,6 +74,18 @@ if (adminHost) {
       run: () => request("/api/admin/me", { host: adminHost }),
       expect: (r) => r.status === 200 && JSON.parse(r.body).loggedIn === false,
     },
+  );
+}
+
+// With the arena's question bank mounted (SMOKE_ARENA=1): the page and its tiles are served,
+// nothing is answered without an identity, and the bank cannot be fetched.
+if (process.env.SMOKE_ARENA === "1") {
+  checks.push(
+    { name: "arena page 200", run: () => request("/arena", { host: publicHost }), expect: (r) => r.status === 200 },
+    { name: "arena blue tile back 200", run: () => request("/practice-tiles/back2.svg", { host: publicHost }), expect: (r) => r.status === 200 },
+    { name: "arena API without identity 401", run: () => request("/api/arena/status", { host: publicHost }), expect: (r) => r.status === 401 },
+    { name: "arena owner API on user host closed", run: () => request("/api/admin/arena/summary", { host: publicHost }), expect: (r) => r.status === 404 || r.status === 401 || r.status === 403 },
+    { name: "arena bank not public", run: () => request("/arena-bank.sqlite", { host: publicHost }), expect: (r) => r.status === 404 },
   );
 }
 

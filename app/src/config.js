@@ -1,4 +1,4 @@
-// Centralized runtime configuration (ENG-002, first extraction from server.js).
+// Centralized runtime configuration.
 //
 // Reads and validates environment-driven settings in one place. Pure with respect to the
 // process environment — no database, filesystem, or network access — so it can be required
@@ -32,7 +32,6 @@ const CONFIG = {
   clusterReviewThreshold: Number(process.env.CLUSTER_REVIEW_THRESHOLD) || 55,
   clusterAutoThreshold: Number(process.env.CLUSTER_AUTO_THRESHOLD) || 80,
   defaultNickname: process.env.DEFAULT_NICKNAME || "逍遥雀士",
-  nicknameReviewMaxFailures: Number(process.env.NICKNAME_REVIEW_MAX_FAILURES) || 2,
   nicknameRateLimitPerMinute: Number(process.env.NICKNAME_RATE_LIMIT_PER_MINUTE) || 5,
   userMeRateLimitPerMinute: Number(process.env.USER_ME_RATE_LIMIT_PER_MINUTE) || 120,
   leaderboardRateLimitPerMinute: Number(process.env.LEADERBOARD_RATE_LIMIT_PER_MINUTE) || 120,
@@ -50,19 +49,16 @@ const CONFIG = {
   examEnabled: String(process.env.EXAM_ENABLED || "false").toLowerCase() === "true",
   publicHostnames: envList("PUBLIC_HOSTNAMES", "localhost,127.0.0.1"),
   adminHostnames: envList("ADMIN_HOSTNAMES", "admin.localhost"),
-  tencentTmsSecretId: process.env.TENCENTCLOUD_SECRET_ID || "",
-  tencentTmsSecretKey: process.env.TENCENTCLOUD_SECRET_KEY || "",
-  tencentTmsRegion: process.env.TENCENT_TMS_REGION || "ap-guangzhou",
-  tencentTmsBizType: process.env.TENCENT_TMS_BIZ_TYPE || "nickname_input",
-  tencentTmsEndpoint: process.env.TENCENT_TMS_ENDPOINT || "tms.tencentcloudapi.com",
-  tencentTmsTimeoutMs: Number(process.env.TENCENT_TMS_TIMEOUT_MS) || 3000,
   // Admin passkey (WebAuthn). rpId must be a registrable suffix of every admin origin.
   webauthnRpId: process.env.WEBAUTHN_RP_ID || envList("ADMIN_HOSTNAMES", "admin.localhost")[0] || "localhost",
   webauthnRpName: process.env.WEBAUTHN_RP_NAME || "Adaptive Riichi Admin",
   webauthnOrigins: process.env.WEBAUTHN_ORIGINS
     ? envList("WEBAUTHN_ORIGINS", "")
     : envList("ADMIN_HOSTNAMES", "admin.localhost").map((h) => `${IS_PROD ? "https" : "http"}://${h}`),
-  adminSessionDays: Number(process.env.ADMIN_SESSION_DAYS) || 60,
+  // Admin access is high privilege. Cap the absolute lifetime at one day and
+  // stop accepting a cookie after one hour without an authenticated request.
+  adminSessionDays: Math.min(1, Math.max(1 / 24, Number(process.env.ADMIN_SESSION_DAYS) || 1)),
+  adminSessionIdleMinutes: Math.min(60, Math.max(5, Number(process.env.ADMIN_SESSION_IDLE_MINUTES) || 60)),
   adminRecoveryCodeCount: Number(process.env.ADMIN_RECOVERY_CODE_COUNT) || 10,
   // Password+TOTP admin login is a disabled-by-default break-glass after passkeys are the
   // norm. Set ADMIN_PASSWORD_LOGIN=true only to bootstrap a fresh install or recover.

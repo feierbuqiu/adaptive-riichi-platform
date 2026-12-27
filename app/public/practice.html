@@ -3,19 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>麻将练习</title>
-    <link rel="stylesheet" href="/styles.css?v=20260619-practice-v6" />
-    <link rel="stylesheet" href="/practice.css?v=20260619-practice-v6" />
+    <title>牌效率练习</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7faf8" />
+    <meta name="darkreader-lock" />
+    <script src="/theme.js?v=8a313359"></script>
+    <link rel="stylesheet" href="/styles.css?v=8a313359" />
+    <link rel="stylesheet" href="/practice.css?v=8a313359" />
   </head>
   <body class="user-app practice-app">
     <main class="shell practice-shell">
       <header class="practice-nav">
         <a class="ghost-link" href="/">← 返回总览</a>
         <div>
-          <p class="eyebrow">Practice</p>
-          <h1>麻将练习</h1>
+          <p class="eyebrow">牌效率 · 理自己的牌</p>
+          <h1>牌效率练习</h1>
         </div>
-        <span class="badge" id="practiceNickname">正在载入…</span>
+        <span class="nav-side"><span class="wide" data-theme-pick></span><span class="narrow" data-theme-pick="one"></span><span class="badge" id="practiceNickname">正在载入…</span></span>
       </header>
 
       <section class="practice-stats" aria-label="练习统计">
@@ -33,7 +37,7 @@
       <section id="introView" class="screen panel practice-message-view">
         <p class="eyebrow">不限时 · 不可回改</p>
         <h2 id="introTitle">开始首轮练习</h2>
-        <p>每次只显示一道题。提交后立即判定，已经提交的答案不能修改；未提交的题不能跳过。题目数量由私有题库配置决定。</p>
+        <p>先选牌，需要时可以选择立直或暗杠。点“确认提交”后立即看对错，提交前可以改选。每题都要答，提交后不能改。</p>
         <button id="startPracticeBtn" class="primary-btn big-btn" type="button">开始练习</button>
         <p id="introMessage" class="message"></p>
       </section>
@@ -80,7 +84,7 @@
             <div class="answer-chip answer-chip-user"><span>你的选择</span><strong id="selectedAnswerText"></strong></div>
             <div class="answer-chip answer-chip-correct"><span>正确答案</span><strong id="correctAnswerText"></strong></div>
           </div>
-          <p>本题不提供解析。提交后显示的题号可用于自行检索讨论。</p>
+          <p>本题没有解析，可以根据上方显示的题号自行查阅或讨论。</p>
         </div>
 
         <button id="submitAnswerBtn" class="primary-btn big-btn confirm-btn" type="button" disabled>确认提交</button>
@@ -92,6 +96,7 @@
         <p class="eyebrow">本轮完成</p>
         <h2 id="completeTitle">本轮练习已完成</h2>
         <p id="completeSummary"></p>
+        <p id="nextRoundMessage" class="message is-error" role="status"></p>
         <div class="cta-row">
           <button id="nextRoundBtn" class="primary-btn big-btn" type="button">开始下一轮</button>
           <a class="ghost-btn big-btn mode-link" href="/">返回总览</a>
@@ -101,18 +106,20 @@
 
       <section class="leaderboards panel" id="leaderboards">
         <div class="panel-head">
-          <div><p class="eyebrow">Leaderboard</p><h2>练习排行榜</h2></div>
+          <div><p class="eyebrow">Leaderboard</p><h2>牌效率练习排行榜</h2></div>
           <button id="refreshBoardBtn" class="ghost-btn" type="button">刷新</button>
         </div>
+        <p id="boardMessage" class="message is-error" role="status"></p>
         <div class="practice-board-grid">
           <div><h3>题数排行</h3><p class="muted-line">至少完成20题后入榜</p><div id="countBoard" class="practice-board"></div></div>
           <div><h3>正确率排行</h3><p class="muted-line">至少完成20题后入榜</p><div id="accuracyBoard" class="practice-board"></div></div>
         </div>
       </section>
+      <footer class="site-foot"><a href="/#data">数据说明</a>　<a href="/#tiles">牌图来源</a></footer>
     </main>
-    <script src="/practice-tiles.js?v=20260619-practice-v6"></script>
-    <script src="/practice.js?v=20260621-board-v7"></script>
-    <script src="/fp.js?v=20260617-security-a"></script>
-    <script src="/rum.js?v=20260621-rum-v1" defer></script>
+    <script src="/practice-tiles.js?v=8a313359"></script>
+    <script src="/practice.js?v=8a313359"></script>
+    <script src="/fp.js?v=8a313359"></script>
+    <script src="/rum.js?v=8a313359" defer></script>
   </body>
 </html>

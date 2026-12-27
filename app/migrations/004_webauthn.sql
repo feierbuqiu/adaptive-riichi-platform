@@ -1,6 +1,6 @@
 -- 004_webauthn.sql — administrator passkey (WebAuthn / FIDO2) credentials, one-time
 -- recovery codes, and short-lived ceremony challenges. Owned by src/server.js. Every
--- statement is idempotent so applying the baseline to an existing production database is a
+-- statement is idempotent so applying the baseline to an existing database is a
 -- safe no-op. Already-applied migrations are immutable; add a new numbered migration.
 
 CREATE TABLE IF NOT EXISTS webauthn_credentials (

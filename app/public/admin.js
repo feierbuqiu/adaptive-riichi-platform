@@ -12,7 +12,7 @@
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
   function fmtMs(ms) { if (ms == null) return "—"; return ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s"; }
-  function fmtDate(value) { return value ? String(value).replace("T", " ").slice(0, 19) : "—"; }
+  function fmtDate(value) { const at = new Date(value || NaN); return Number.isNaN(at.getTime()) ? "—" : at.toLocaleString("zh-CN", { hour12: false }); } // 库里存的是格林尼治时间，写出来的是看的人当地的
   function shortId(value) { const text = String(value || ""); return text.length > 18 ? text.slice(0, 8) + "…" + text.slice(-6) : text; }
   function pct(correct, answered) { return Number(answered) ? (Number(correct) / Number(answered) * 100).toFixed(1) + "%" : "—"; }
   const JP_TERMS = [["アガリトップ", "和出即一位"], ["ダブルリーチ", "双立直"], ["リーチ", "立直"], ["メンゼンツモ", "门前清自摸"], ["ツモ", "自摸"], ["ドラ表示牌", "宝牌指示牌"], ["ドラ", "宝牌"], ["テンパイ", "听牌"], ["ノーテン", "未听牌"], ["メンゼン", "门清"], ["フリテン", "振听"], ["ダマ", "默听"], ["トップ", "首位"], ["ラス", "末位"], ["アガリ", "和了"], ["巡目", "巡"], ["本場", "本场"]];
@@ -100,7 +100,10 @@
     document.querySelectorAll(".admin-pane").forEach((p) => p.classList.toggle("is-active", p.dataset.pane === name));
     if (name === "anticheat" && !state.loaded.anticheat) { state.loaded.anticheat = true; guard(loadSuspicious)(); }
     if (name === "exam" && !state.loaded.exam) { state.loaded.exam = true; guard(loadAttempts)(); }
+    if (name === "practice") guard(loadPracticeOpen)();
     if (name === "practice" && !state.loaded.practiceUsers) { state.loaded.practiceUsers = true; guard(loadPracticeUsers)(1); }
+    if (name === "arena") window.AdminArena.open(); // always fresh: it shows what is going on right now
+    history.replaceState(null, "", name === "overview" ? location.pathname : "#" + name); // 刷新以后还在这一页
     if (name === "identities" && !state.loaded.identities) { state.loaded.identities = true; guard(searchIdentities)(1); }
   }
 
@@ -116,6 +119,10 @@
     cardGrid($("#practiceDashboardCards"), [["练习身份", s.identities], ["练习作答", s.responses], ["考试分析有效", s.analysisEligible], ["完成首轮", s.completedFirstRounds], ["进行中轮次", s.activeRounds], ["题库版本", s.bank.version]]);
   }
 
+  // ---------- 读牌擂台 ----------
+  // 都在 admin/arena.js；登录、弹窗、提示和别的页共用这里的
+  window.AdminDesk = { api, modal, toast, guard, openIdentity: async (identityId) => { activateTab("identities"); await loadIdentity(identityId); $("#identityDetail").scrollIntoView({ behavior: "smooth" }); } };
+
   // ---------- 考试：作答记录（搜索 + 分页）----------
   function filteredAttempts() {
     const q = state.attemptFilter.trim().toLowerCase();
@@ -129,7 +136,7 @@
     const slice = rows.slice(state.attemptPage * PAGE, state.attemptPage * PAGE + PAGE);
     if (!slice.length) { $("#attemptTable").innerHTML = '<p class="message">无匹配记录。</p>'; $("#attemptPager").innerHTML = ""; return; }
     $("#attemptTable").innerHTML = "<table><thead><tr><th>时间</th><th>状态</th><th>昵称</th><th>能力</th><th>正确/题数</th><th>超时</th><th>上榜</th><th>停止原因</th><th>操作</th></tr></thead><tbody>"
-      + slice.map((a) => "<tr><td>" + esc(a.startedAt || "") + "</td><td>" + esc(a.status) + "</td><td>" + esc(a.nickname || "匿名玩家") + "</td><td>" + esc(a.reportedAbilityIndex ?? "") + "</td><td>" + esc(a.correctCount) + "/" + esc(a.answerCount) + "</td><td>" + esc(a.timeoutCount) + "</td><td>" + (a.excluded ? "已剔除" : "允许") + "</td><td>" + esc(a.stopReason || "") + "</td><td><div class=\"table-actions\"><button class=\"mini-btn\" data-id=\"" + esc(a.id) + "\">详情</button></div></td></tr>").join("")
+      + slice.map((a) => "<tr><td>" + esc(fmtDate(a.startedAt)) + "</td><td>" + esc(a.status) + "</td><td>" + esc(a.nickname || "没起昵称") + "</td><td>" + esc(a.reportedAbilityIndex ?? "") + "</td><td>" + esc(a.correctCount) + "/" + esc(a.answerCount) + "</td><td>" + esc(a.timeoutCount) + "</td><td>" + (a.excluded ? "已剔除" : "允许") + "</td><td>" + esc(a.stopReason || "") + "</td><td><div class=\"table-actions\"><button class=\"mini-btn\" data-id=\"" + esc(a.id) + "\">详情</button></div></td></tr>").join("")
       + "</tbody></table>";
     $("#attemptPager").innerHTML = '<button class="mini-btn" data-pg="prev"' + (state.attemptPage === 0 ? " disabled" : "") + ">上一页</button><span>第 " + (state.attemptPage + 1) + " / " + pages + " 页 · 共 " + rows.length + " 条</span><button class=\"mini-btn\" data-pg=\"next\"" + (state.attemptPage >= pages - 1 ? " disabled" : "") + ">下一页</button>";
     $("#attemptTable").querySelectorAll("button[data-id]").forEach((b) => b.addEventListener("click", () => guard(loadAttempt)(b.dataset.id)));
@@ -141,7 +148,7 @@
     const detail = await api("/api/admin/attempts/" + idv);
     const a = detail.attempt;
     const items = detail.items.map((it) => '<div class="detail-item"><strong>' + esc(it.sequence) + ". " + esc(it.questionId) + " · " + (it.correct ? "正确" : "错误") + " · " + esc(fmtMs(it.responseTimeMs)) + "</strong><div>选择：" + esc(it.selectedLabel ?? "空") + " · 答案：" + esc(it.answerLabel) + "</div><div>b=" + esc(it.b) + " a=" + esc(it.a) + " " + esc(it.stage) + "/" + esc(it.difficulty) + "</div></div>").join("");
-    $("#attemptDetail").innerHTML = '<div class="detail-item"><strong>' + esc(a.id) + '</strong><div>身份：' + esc(a.identityId) + " · 昵称：" + esc(a.nickname || "匿名玩家") + "</div><div>状态：" + esc(a.status) + " · 能力：" + esc(a.reportedAbilityIndex) + " · 题数：" + esc(a.answerCount) + " 正确：" + esc(a.correctCount) + " 超时：" + esc(a.timeoutCount) + "</div><div>开始：" + esc(a.startedAt || "—") + " · 结束：" + esc(a.finishedAt || "—") + "</div><div class=\"detail-actions\"><button id=\"detailViewId\" class=\"ghost-btn\" type=\"button\">查看该身份</button><button id=\"detailDelete\" class=\"danger-btn\" type=\"button\">删除此记录</button></div></div>"
+    $("#attemptDetail").innerHTML = '<div class="detail-item"><strong>' + esc(a.id) + '</strong><div>身份：' + esc(a.identityId) + " · 昵称：" + esc(a.nickname || "没起昵称") + "</div><div>状态：" + esc(a.status) + " · 能力：" + esc(a.reportedAbilityIndex) + " · 题数：" + esc(a.answerCount) + " 正确：" + esc(a.correctCount) + " 超时：" + esc(a.timeoutCount) + "</div><div>开始：" + esc(a.startedAt || "—") + " · 结束：" + esc(a.finishedAt || "—") + "</div><div class=\"detail-actions\"><button id=\"detailViewId\" class=\"ghost-btn\" type=\"button\">查看该身份</button><button id=\"detailDelete\" class=\"danger-btn\" type=\"button\">删除此记录</button></div></div>"
       + '<div class="detail-item"><strong>指纹（本次）</strong>' + fmtFp(detail.fingerprint) + "</div>" + items;
     $("#detailViewId").addEventListener("click", () => { activateTab("identities"); guard(loadIdentity)(a.identityId); });
     $("#detailDelete").addEventListener("click", guard(() => deleteAttempt(a.id)));
@@ -165,7 +172,7 @@
 
   async function setBoardStatus(identityId, excluded, refresh) {
     const verb = excluded ? "从排行榜剔除" : "恢复上榜资格";
-    if (!(await modal({ title: verb, text: "确认" + verb + "？该设置同时作用于练习和考试排行榜。" }))) return;
+    if (!(await modal({ title: verb, text: "确认" + verb + "？练习、考试和读牌擂台的排行榜都跟着变。" }))) return;
     await api("/api/admin/identities/" + encodeURIComponent(identityId) + "/exclude", { method: "POST", body: { excluded } });
     toast("上榜状态已更新", "ok");
     if (refresh) await refresh();
@@ -207,6 +214,37 @@
       if (state.selectedIdentityId === button.dataset.practiceBoard) await loadIdentity(button.dataset.practiceBoard, "#practiceUserDetail");
     })));
     renderServerPager($("#practiceUserPager"), data, loadPracticeUsers);
+  }
+
+  // ---------- 牌效率练习的开关 ----------
+  function drawPracticeOpen(open) {
+    const badge = $("#practiceOpenState"), button = $("#practiceOpenBtn");
+    state.practiceOpen = open;
+    $("#practiceOpenNote").textContent = open
+      ? "玩家能从首页进来练习。"
+      : "首页的入口是灰的，写着“暂未开放”，直接输网址也进不来。没做完的记录都留着，打开以后接着做。读牌擂台不受影响。";
+    badge.textContent = open ? "开着" : "关着"; badge.hidden = false;
+    button.textContent = open ? "关掉" : "打开"; button.className = open ? "ghost-btn" : "primary-btn"; button.hidden = false;
+  }
+  async function loadPracticeOpen() {
+    const button = $("#practiceOpenBtn");
+    if (button.disabled) return;
+    button.disabled = true;
+    try { drawPracticeOpen((await api("/api/admin/practice/open")).open); }
+    finally { button.disabled = false; }
+  }
+  async function togglePracticeOpen() {
+    const open = !state.practiceOpen;
+    const sure = await modal(open
+      ? { title: "打开牌效率练习", text: "玩家可以接着做原来的题。已经打开的首页每分钟检查一次，刷新后也能看到入口。", okText: "打开" }
+      : { title: "关掉牌效率练习", text: "关掉后立即停止接收练习作答，保留进度。已经打开的首页每分钟检查一次，刷新后会显示“暂未开放”。读牌擂台不受影响。", okText: "关掉" });
+    if (!sure) return;
+    const button = $("#practiceOpenBtn");
+    button.disabled = true;
+    try {
+      drawPracticeOpen((await api("/api/admin/practice/open", { method: "POST", body: { open } })).open);
+      toast(open ? "牌效率练习打开了" : "牌效率练习关掉了", "ok");
+    } finally { button.disabled = false; }
   }
 
   // ---------- 练习题库浏览 ----------
@@ -341,7 +379,7 @@
     container.innerHTML = '<div class="detail-item identity-head"><div><span class="admin-kicker">用户</span><h3>' + esc(i.displayNickname) + '</h3><div><code>' + esc(i.id) + '</code></div></div><div class="detail-actions"><button class="mini-btn" data-action="copy-id" type="button">复制身份ID</button>'
       + (targetSelector !== "#identityDetail" ? '<button class="primary-btn" data-action="full-manage" type="button">打开完整管理</button>' : "") + '</div></div>'
       + '<div class="user-stat-grid"><span><b>' + esc(d.practice?.summary?.answered || 0) + '</b>练习题数</span><span><b>' + esc(d.practice?.summary?.accuracy?.toFixed?.(1) || "0.0") + '%</b>练习正确率</span><span><b>' + esc(d.attempts.length) + '</b>考试记录</span><span><b>' + (i.excludedFromBoard ? "否" : "是") + '</b>允许上榜</span></div>'
-      + '<div class="detail-item"><strong>昵称与权限</strong><div class="muted-line">审核状态：' + esc(i.nicknameReviewStatus || "—") + " · 锁定：" + (i.nicknameReviewLocked ? "是" : "否") + " · 失败次数：" + esc(i.nicknameReviewFailures) + " · 考试次数：" + esc(i.usedAttempts) + "/" + esc(i.maxAttempts) + '</div>'
+      + '<div class="detail-item"><strong>昵称与权限</strong><div class="muted-line">昵称已设定：' + (i.nicknameLocked ? "是" : "否") + " · 考试次数：" + esc(i.usedAttempts) + "/" + esc(i.maxAttempts) + '</div>'
       + '<div class="nickname-row"><input class="admin-input" data-nickname-input maxlength="16" placeholder="输入新昵称（2–16 字）" value="' + esc(i.nickname || "") + '"><button class="primary-btn" data-action="nickname-set" type="button">保存昵称</button></div>'
       + '<div class="detail-actions"><button class="ghost-btn" data-action="nickname-clear" type="button">恢复默认昵称</button><button class="ghost-btn" data-action="nickname-unlock" type="button">允许再次改名</button><button class="ghost-btn" data-action="reset-attempts" type="button">重置考试次数</button><button class="' + (i.excludedFromBoard ? "primary-btn" : "danger-btn") + '" data-action="toggle-board" type="button">' + (i.excludedFromBoard ? "恢复上榜" : "从排行榜剔除") + '</button></div></div>'
       + practiceSummaryHtml(d.practice)
@@ -365,7 +403,7 @@
     }));
     container.querySelector('[data-action="nickname-unlock"]').addEventListener("click", guard(async () => {
       await api("/api/admin/identities/" + encodeURIComponent(i.id) + "/nickname/unlock", { method: "POST", body: {} });
-      toast("用户本轮可再次改名", "ok"); await reload(); await refreshUserIndexes();
+      toast("用户可再次改名", "ok"); await reload(); await refreshUserIndexes();
     }));
     container.querySelector('[data-action="reset-attempts"]').addEventListener("click", guard(async () => {
       if (!(await modal({ title: "重置考试次数", text: "确认清零该用户的考试已用次数？练习进度不会受影响。" }))) return;
@@ -424,7 +462,14 @@
   }
 
   // ---------- 登录 / 启动 ----------
-  async function afterLogin() { await loadOverview(); $("#adminLoginView").classList.remove("is-active"); $("#adminView").classList.add("is-active"); }
+  // 进来先看擂台；网址后面带着是哪一页的（刷新、从别处回来），就回到那一页
+  async function afterLogin() {
+    const asked = location.hash.slice(1), known = [...document.querySelectorAll(".admin-tab")].map((b) => b.dataset.tab);
+    $("#adminLoginView").classList.remove("is-active"); $("#adminView").classList.add("is-active");
+    const { arenaEnabled } = await api("/api/admin/me"); // no question bank, no arena: its tab would lead nowhere
+    document.querySelector('.admin-tab[data-tab="arena"]').hidden = !arenaEnabled;
+    activateTab(known.includes(asked) && (asked !== "arena" || arenaEnabled) ? asked : arenaEnabled ? "arena" : "overview"); await loadOverview();
+  }
   async function login(e) {
     e.preventDefault();
     try {
@@ -536,6 +581,7 @@
   $("#practiceUserSearch").addEventListener("input", () => { clearTimeout(practiceUserSearchTimer); practiceUserSearchTimer = setTimeout(() => guard(loadPracticeUsers)(1), 250); });
   $("#practiceUserStatus").addEventListener("change", () => guard(loadPracticeUsers)(1));
   $("#loadPracticeQBtn").addEventListener("click", guard(loadPracticeQuestions));
+  $("#practiceOpenBtn").addEventListener("click", guard(togglePracticeOpen));
   $("#practiceQFilter").addEventListener("input", () => { if (state.practiceQuestions) renderPracticeList(); });
   $("#loadExamQBtn").addEventListener("click", guard(loadExamQuestions));
   let identitySearchTimer;

@@ -1,5 +1,5 @@
 /*
- * 立直麻将牌面 —— 基于第三方开源 SVG 素材（CC0/公有领域）的映射层。
+ * 立直麻将牌面 —— 第三方开源 SVG 素材（GPL-3.0，出处见 NOTICE.md）的映射层。
  * 素材目录默认 ./tiles （完整牌：含牌框/白板/牌背）。
  * 编码：m=万子 p=筒子 s=索子 z=字牌；0m/0p/0s=赤五万/赤⑤饼/赤5索；back=牌背。
  *   1-7z = 东 南 西 北 白 发 中
@@ -8,8 +8,6 @@
  *   MJTiles.src("0m")       -> "tiles/akaman.svg"
  *   MJTiles.img("5p",{width:60}) -> '<img ...>'
  *   MJTiles.parseHand("123m0p77z") -> ["1m","2m","3m","0p","7z","7z"]
- *
- * tan=东 / xia=西 已通过渲染截图确认；如需对调，仅改 HONOR 一行即可。
  */
 (function (global) {
   "use strict";
@@ -17,7 +15,7 @@
   var BASE = "tiles";
   var SUIT = { m: "man", p: "pin", s: "sou" };
   var RED = { m: "akaman", p: "akapin", s: "akasou" };
-  // 1东 2南 3西 4北 5白 6发 7中  —— tan=东 / xia=西（已确认）
+  // 1东 2南 3西 4北 5白 6发 7中
   var HONOR = { 1: "tan", 2: "nan", 3: "xia", 4: "pei", 5: "haku", 6: "hatsu", 7: "chun" };
   var ASPECT_W = 320, ASPECT_H = 446;
 

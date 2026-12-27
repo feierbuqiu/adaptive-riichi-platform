@@ -1,6 +1,6 @@
--- 003_observability.sql — OPS-005 real-user telemetry + OPS-003 background-job leader
+-- 003_observability.sql — real-user telemetry and the background-job leader
 -- lock. Owned by src/server.js. Every statement is idempotent so applying the baseline to
--- an existing production database is a safe no-op. Already-applied migrations are
+-- an existing database is a safe no-op. Already-applied migrations are
 -- immutable; add a new numbered migration to change the schema.
 
 -- Cooperative single-leader election for background jobs, so overlapping application

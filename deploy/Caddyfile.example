@@ -1,8 +1,19 @@
 {
 	auto_https disable_redirects
+
+	# Behind a CDN every connection comes from the CDN. Name its address ranges here, and the
+	# header it puts the visitor's address in; from anybody else that header is ignored.
+	# servers {
+	# 	trusted_proxies static 192.0.2.0/24 2001:db8::/32
+	# 	client_ip_headers CF-Connecting-IP
+	# }
 }
 
-http://example.com, https://example.com, http://admin.example.com, https://admin.example.com {
+http://example.com, http://admin.example.com {
+	redir https://{host}{uri} 308
+}
+
+https://example.com, https://admin.example.com {
 	encode zstd gzip
 
 	header {
@@ -18,11 +29,15 @@ http://example.com, https://example.com, http://admin.example.com, https://admin
 		X-Permitted-Cross-Domain-Policies "none"
 	}
 
-	# OPS-003 zero-downtime delivery: during a deploy the app container is recreated;
-	# draining + retrying holds in-flight and new requests until the replacement is
-	# listening, so no request is dropped (zero lost committed answers) on a single-host
-	# deployment that cannot run two full app replicas.
 	reverse_proxy app:3000 {
+		# The app believes these headers about where a visitor is, and all its limits go by
+		# them. What a visitor sends under these names is dropped, and the address Caddy has
+		# worked out itself is put in. Keep these lines in any proxy configuration of your own.
+		header_up -CF-Connecting-IP
+		header_up X-Real-IP {client_ip}
+
+		# During an update the app container is recreated. Retrying holds requests until the
+		# new one is listening, so that none is dropped on a host that cannot run two of them.
 		lb_try_duration 10s
 		lb_try_interval 250ms
 	}

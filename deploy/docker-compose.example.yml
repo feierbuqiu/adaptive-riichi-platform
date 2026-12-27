@@ -29,14 +29,16 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      SOURCE_ROOT: /opt/adaptive-test-source
-      DB_PATH: /var/lib/adaptive-test/app.sqlite
-      PRACTICE_BANK_ROOT: /opt/adaptive-test-source/practice-bank
+      SOURCE_ROOT: /opt/riichi-platform-source
+      DB_PATH: /var/lib/riichi-platform/app.sqlite
+      PRACTICE_BANK_ROOT: /opt/riichi-platform-source/practice-bank
+      ARENA_BANK_ROOT: /opt/riichi-platform-source/arena-bank
       EXAM_ENABLED: "false"
     volumes:
-      - ../private-data/app:/var/lib/adaptive-test
-      - ../private-data/practice-bank:/opt/adaptive-test-source/practice-bank:ro
-      - ../assets/mahjong-tiles/tiles:/opt/adaptive-test-source/assets/mahjong-tiles/tiles:ro
+      - ../private-data/app:/var/lib/riichi-platform
+      - ../private-data/practice-bank:/opt/riichi-platform-source/practice-bank:ro
+      - ../private-data/arena-bank:/opt/riichi-platform-source/arena-bank:ro
+      - ../assets/mahjong-tiles/tiles:/opt/riichi-platform-source/assets/mahjong-tiles/tiles:ro
     expose:
       - "3000"
 

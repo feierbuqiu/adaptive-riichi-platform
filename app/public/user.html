@@ -4,7 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>立直麻将牌效率自适应测试</title>
-    <link rel="stylesheet" href="/styles.css?v=20260619-practice-v4" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7faf8" />
+    <meta name="darkreader-lock" />
+    <script src="/theme.js?v=8a313359"></script>
+    <link rel="stylesheet" href="/styles.css?v=8a313359" />
   </head>
   <body class="user-app">
     <main class="shell">
@@ -13,7 +17,7 @@
         <div class="result-hero panel">
           <p class="eyebrow">浏览器提示</p>
           <h1>请在外部浏览器打开</h1>
-          <p class="result-message">检测到你正在使用微信或 QQ 的内置浏览器。为了保证计时、图片加载、Cookie 会话恢复和防刷新规则公平生效，本测试不支持在腾讯系内置浏览器中直接作答。</p>
+          <p class="result-message">微信或 QQ 内置浏览器在计时、加载图片和保存进度上容易出问题，不支持直接作答。</p>
           <p class="result-message">请点击右上角菜单，选择“在浏览器打开”，然后使用 Safari、Chrome、Edge 或系统默认浏览器重新进入。</p>
         </div>
       </section>
@@ -23,11 +27,11 @@
         <div class="hero">
           <p class="eyebrow">Adaptive Riichi Test</p>
           <h1>立直麻将基础牌效率<br />自适应测试</h1>
-          <p class="hero-sub">无需实名。系统会根据你的作答动态选题，并记录必要的设备、网络摘要和作答时间以维持匿名身份与数据质量。</p>
+          <p class="hero-sub">系统会根据你的作答动态选题。为了把成绩算准，会记录作答和用时，以及必要的设备和网络信息。</p>
           <div class="badge-row">
             <span class="badge">每题 70 秒</span>
             <span class="badge">自适应选题</span>
-            <span class="badge">匿名入场</span>
+            <span class="badge">随到随考</span>
             <span class="badge" id="remainBadge">共 2 次 · 剩 — 次</span>
           </div>
         </div>
@@ -145,7 +149,7 @@
 
         <div class="panel result-panel" id="nicknamePanel">
           <h3>上榜昵称（选填）</h3>
-          <p class="muted-line">填写后将出现在公开排行榜。请勿填写真实姓名、手机号等个人信息。留空则以「匿名玩家」展示。</p>
+          <p class="muted-line">昵称显示在排行榜上，只能设一次。不填就用系统给的名字。</p>
           <div class="nickname-row">
             <input id="nicknameInput" maxlength="16" placeholder="给自己起个昵称（2–16 字）" autocomplete="off" />
             <button id="nicknameSaveBtn" class="primary-btn" type="button">保存</button>
@@ -199,7 +203,7 @@
       </div>
     </div>
 
-    <script src="/user.js?v=20260617-polish-v4"></script>
-    <script src="/fp.js?v=20260617-security-a"></script>
+    <script src="/user.js?v=8a313359"></script>
+    <script src="/fp.js?v=8a313359"></script>
   </body>
 </html>

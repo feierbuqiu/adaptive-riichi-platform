@@ -1,4 +1,4 @@
-// Cryptographic primitives (ENG-002 extraction from server.js).
+// Cryptographic primitives.
 //
 // createCrypto(secret) binds the application secret into hmac so call sites stay
 // `hmac(value)`; the remaining helpers are pure. Password hashing uses scrypt with a

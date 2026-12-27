@@ -1,11 +1,12 @@
-// Backup restore drill (OPS-004).
+// Backup restore drill.
 //
 //   node scripts/restore-check.mjs <backup.sqlite>
 //
 // Copies a backup into a throwaway location, opens it read-only, runs a full
 // integrity_check, lists the recorded migration ledger, and samples row counts. This
-// proves a backup is not merely produced but actually restorable. Exits non-zero if the
-// backup is missing or fails its integrity check.
+// shows that the file is intact and holds the tables of this application. Whether a version can
+// start with it only a trial start on a copy can tell. Exits non-zero if the backup is missing,
+// damaged, or not a database of this application.
 
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -48,6 +49,10 @@ try {
   db.close();
   if (integrity !== "ok") {
     console.error(`Restore integrity check failed: ${JSON.stringify(integrity)}`);
+    process.exit(1);
+  }
+  if (counts.identities === null) {
+    console.error("This is not a database of this application: the core tables are missing");
     process.exit(1);
   }
   console.log(JSON.stringify({ backup, integrity: "ok", migrations, counts, bytes: fs.statSync(backup).size }));

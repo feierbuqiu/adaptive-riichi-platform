@@ -127,10 +127,10 @@ test("user writes enforce per-identity CSRF, identity isolation, and survive ove
   const stillAlive = await request(port, `127.0.0.1:${port}`, "/api/user/me", { headers: { Cookie: a.cookie } });
   assert.equal(stillAlive.status, 200, "server must remain responsive after an oversized request");
 
-  // ENG-005: every response carries a request id.
+  // Every response carries a request id.
   assert.match(stillAlive.headers["x-request-id"] || "", /^req_/);
 
-  // OPS-005: the anonymous RUM beacon is accepted without identity/CSRF, stores valid
+  // The anonymous telemetry beacon is accepted without identity/CSRF, stores valid
   // telemetry, and swallows malformed input without erroring or storing it.
   const rumOk = await request(port, `127.0.0.1:${port}`, "/api/rum", { method: "POST", body: { page: "/practice", lcpMs: 1200, cls: 0.05, navType: "navigate" } });
   assert.equal(rumOk.status, 204, rumOk.body);
@@ -141,7 +141,7 @@ test("user writes enforce per-identity CSRF, identity isolation, and survive ove
   telemetryDb.close();
   assert.equal(rumCount, 1, "exactly the one valid beacon was stored");
 
-  // Phase B: password+TOTP admin login is disabled by default (passkey-only) unless the
+  // Password+TOTP admin login is disabled by default (passkey-only) unless the
   // ADMIN_PASSWORD_LOGIN break-glass flag is set.
   const pwLogin = await request(port, "admin.localhost", "/api/admin/login", { method: "POST", body: { username: "admin", password: "x", totp: "000000" } });
   assert.equal(pwLogin.status, 403, pwLogin.body);

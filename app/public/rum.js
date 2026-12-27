@@ -1,4 +1,4 @@
-/* OPS-005 real-user monitoring beacon. Same-origin, asynchronous, and failure-tolerant:
+/* Real-user monitoring beacon. Same-origin, asynchronous, and failure-tolerant:
    it is wrapped in try/catch end to end, never blocks page load or answer submission, and
    degrades to a no-telemetry no-op when the APIs are unavailable. Collects coarse Web
    Vitals and an optional failure stage, then sends once on the first page-hide. */

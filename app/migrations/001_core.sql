@@ -1,6 +1,6 @@
--- 001_core.sql — canonical core schema for the adaptive test / admin / anti-abuse
+-- 001_core.sql — canonical core schema for the test / admin / anti-abuse
 -- domain. Owned by src/server.js. Every statement is idempotent (IF NOT EXISTS) so
--- applying this baseline to an existing production database is a safe no-op that only
+-- applying this baseline to an existing database is a safe no-op that only
 -- records the migration in schema_migrations. Already-applied migrations are immutable;
 -- add a new numbered migration to change the schema.
 
@@ -38,13 +38,8 @@ CREATE TABLE IF NOT EXISTS identities (
   sample_status TEXT NOT NULL DEFAULT 'not_started',
   sample_selected_index INTEGER,
   nickname TEXT,
-  nickname_review_failures INTEGER NOT NULL DEFAULT 0,
-  nickname_review_locked INTEGER NOT NULL DEFAULT 0,
-  nickname_review_status TEXT,
-  nickname_reviewed_at TEXT,
-  nickname_review_request_id TEXT,
-  nickname_review_label TEXT,
-  nickname_review_suggestion TEXT,
+  nickname_locked INTEGER NOT NULL DEFAULT 0,
+  nickname_set_at TEXT,
   device_hash TEXT,
   link_cluster_id TEXT,
   last_fingerprint_id TEXT,

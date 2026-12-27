@@ -17,6 +17,11 @@
   --shadow-soft: 0 8px 20px rgba(28, 42, 36, 0.08);
 }
 
+/* 告诉浏览器两种样子我们自己都有，别再把网页强行变暗：那样会把牌面的黑字反成白的。only 是“只要浅色，别动” */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: only light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 * {
   box-sizing: border-box;
 }
@@ -987,8 +992,7 @@ th {
 }
 
 /* ============================================================
-   v3 视觉/动效升级（追加；既有浅色规则保持不变）
-   微交互 + 切屏过渡 + 段位揭晓 + 榜单/分布入场 + 深色模式
+   微交互、切屏过渡、段位揭晓、榜单和分布的入场、深色模式
    ============================================================ */
 
 .primary-btn, .ghost-btn, .ghost-link, .big-btn, .option-btn, .mini-btn, .danger-btn,
@@ -1022,34 +1026,36 @@ th {
   .timer-box.is-critical { animation: v3Pulse .9s ease-in-out infinite; }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1714; --panel: #16201c; --ink: #e7efea; --muted: #9bb0a8; --line: #28352f;
-    --accent: #3aa183; --accent-dark: #7bd9bc; --soft-green: #16241e; --soft-gold: #2a2418;
-    --good: #5fcf9f; --bad: #f08a86; --shadow: 0 18px 40px rgba(0,0,0,.5); --shadow-soft: 0 10px 22px rgba(0,0,0,.4);
-  }
-  body { background: linear-gradient(180deg, #0c1411 0%, var(--bg) 45%, #0a120f 100%); }
-  .rule-card { background: rgba(22,32,28,.86); }
-  input, .option-btn { background: #101a16; color: var(--ink); }
-  .ghost-btn, .ghost-link { background: #15302a; border-color: #27483f; color: var(--accent-dark); }
-  .board-row { background: #131d19; }
-  .board-row.is-you { background: linear-gradient(90deg, var(--soft-gold), #131d19 60%); border-color: #5a4a26; }
-  .br-rank { background: #1d2a25; }
-  .board-panel { background: linear-gradient(180deg, #16201c, #121b18); }
-  .dist-chart { background: #101a16; }
-  .dist-bar { background: #2f7a64; }
-  .progress-track { background: #233029; }
-  .feedback { background: #16201c; }
-  .feedback.is-good { background: #11271e; }
-  .feedback.is-bad { background: #2a1614; }
-  .modal-overlay { background: rgba(0,0,0,.62); }
-  .share-wrap { background: linear-gradient(135deg, #121b18, #0e1613); }
-  .detail-item, .mini-btn, .cluster-meta span { background: #131d19; }
-  .cluster-block { background: linear-gradient(180deg, #16201c, #121b18); }
-  .code-output { background: #08140f; }
+/* 暗色：theme.js 按系统设置或手动的选择，在 <html> 上写 data-theme */
+:root[data-theme="dark"] {
+  --bg: #0f1714; --panel: #16201c; --ink: #e7efea; --muted: #9bb0a8; --line: #28352f;
+  --accent: #3aa183; --accent-dark: #7bd9bc; --soft-green: #16241e; --soft-gold: #2a2418;
+  --good: #5fcf9f; --bad: #f08a86; --shadow: 0 18px 40px rgba(0,0,0,.5); --shadow-soft: 0 10px 22px rgba(0,0,0,.4);
 }
+:where(:root[data-theme="dark"]) body { background: linear-gradient(180deg, #0c1411 0%, var(--bg) 45%, #0a120f 100%); }
+:where(:root[data-theme="dark"]) .primary-btn { background: #24836a; }
+:where(:root[data-theme="dark"]) .primary-btn:hover { background: #2d9a7d; }
+:where(:root[data-theme="dark"]) .badge { border-color: #33584b; }
+:where(:root[data-theme="dark"]) .rule-card { background: rgba(22,32,28,.86); }
+:where(:root[data-theme="dark"]) input, :where(:root[data-theme="dark"]) .option-btn { background: #101a16; color: var(--ink); }
+:where(:root[data-theme="dark"]) .ghost-btn, :where(:root[data-theme="dark"]) .ghost-link { background: #15302a; border-color: #27483f; color: var(--accent-dark); }
+:where(:root[data-theme="dark"]) .board-row { background: #131d19; }
+:where(:root[data-theme="dark"]) .board-row.is-you { background: linear-gradient(90deg, var(--soft-gold), #131d19 60%); border-color: #5a4a26; }
+:where(:root[data-theme="dark"]) .br-rank { background: #1d2a25; }
+:where(:root[data-theme="dark"]) .board-panel { background: linear-gradient(180deg, #16201c, #121b18); }
+:where(:root[data-theme="dark"]) .dist-chart { background: #101a16; }
+:where(:root[data-theme="dark"]) .dist-bar { background: #2f7a64; }
+:where(:root[data-theme="dark"]) .progress-track { background: #233029; }
+:where(:root[data-theme="dark"]) .feedback { background: #16201c; }
+:where(:root[data-theme="dark"]) .feedback.is-good { background: #11271e; }
+:where(:root[data-theme="dark"]) .feedback.is-bad { background: #2a1614; }
+:where(:root[data-theme="dark"]) .modal-overlay { background: rgba(0,0,0,.62); }
+:where(:root[data-theme="dark"]) .share-wrap { background: linear-gradient(135deg, #121b18, #0e1613); }
+:where(:root[data-theme="dark"]) .detail-item, :where(:root[data-theme="dark"]) .mini-btn, :where(:root[data-theme="dark"]) .cluster-meta span { background: #131d19; }
+:where(:root[data-theme="dark"]) .cluster-block { background: linear-gradient(180deg, #16201c, #121b18); }
+:where(:root[data-theme="dark"]) .code-output { background: #08140f; }
 
-/* ===== v4: 环形倒计时 + 高段位彩带 ===== */
+/* ===== 环形倒计时、高段位彩带 ===== */
 .timer-box { position: relative; width: 92px; height: 92px; min-width: 92px; min-height: 92px; border: 0; background: transparent; box-shadow: none; display: grid; place-items: center; }
 .timer-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .timer-ring-bg { fill: none; stroke: #d7e1dd; stroke-width: 8; }
@@ -1058,14 +1064,14 @@ th {
 .timer-box.is-critical .timer-ring-fg { stroke: var(--bad); }
 .timer-ring-num { position: relative; display: grid; justify-items: center; line-height: 1; }
 .progress-track { display: none; }
-@media (prefers-color-scheme: dark) { .timer-ring-bg { stroke: #233029; } }
+:where(:root[data-theme="dark"]) .timer-ring-bg { stroke: #233029; }
 
 .confetti { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
 .confetti i { position: absolute; top: -16px; border-radius: 2px; opacity: .92; animation-name: confettiFall; animation-timing-function: cubic-bezier(.25, .6, .4, 1); animation-fill-mode: forwards; }
 @keyframes confettiFall { 0% { transform: translateY(-12vh) rotate(0); opacity: 1; } 100% { transform: translateY(110vh) rotate(var(--rot, 360deg)); opacity: .85; } }
 @media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
 
-/* ===== v5: 总入口与练习子系统入口 ===== */
+/* ===== 总入口、练习入口 ===== */
 .portal-hero { min-height: 0; }
 .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0; }
 .mode-card { display: flex; flex-direction: column; min-height: 270px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow-soft); }
@@ -1144,3 +1150,59 @@ th {
 .admin-app .source-filter { min-width: 84px; width: 90px; }
 @media (max-width: 850px) { .admin-app .user-stat-grid { grid-template-columns: repeat(2, minmax(110px, 1fr)); } .admin-app .admin-filter-row { width: 100%; } .admin-app .admin-filter-row .admin-input { flex: 1 1 150px; min-width: 0; } }
 @media (max-width: 700px) { .admin-app .browser-layout { grid-template-columns: 1fr; } .admin-app .q-list { flex-direction: row; flex-wrap: wrap; max-height: 150px; } .admin-app .identity-head, .admin-app .record-link { flex-direction: column; } }
+
+/* 管理后台的深色：几处写死的白底 */
+:where(:root[data-theme="dark"]) .admin-app .admin-input, :where(:root[data-theme="dark"]) .admin-app .q-item, :where(:root[data-theme="dark"]) .admin-app .opt-chip, :where(:root[data-theme="dark"]) .admin-app .record-link { background: #101a16; }
+:where(:root[data-theme="dark"]) .admin-app .user-stat-grid span, :where(:root[data-theme="dark"]) .admin-app .fingerprint-card { background: #131d19; }
+:where(:root[data-theme="dark"]) .admin-app .q-tag.is-off, :where(:root[data-theme="dark"]) .admin-app .status-pill.is-error { background: #3a1b19; }
+:where(:root[data-theme="dark"]) .admin-app .status-pill.is-on, :where(:root[data-theme="dark"]) .admin-app .opt-chip.is-answer { background: #12301f; }
+:where(:root[data-theme="dark"]) .admin-app .status-pill.is-off { color: #e8cf92; background: #3b311a; }
+:where(:root[data-theme="dark"]) .danger-mini-btn { background: #2a1614; border-color: #6b3a37; color: #f3a29e; }
+
+/* ===== 明暗的开关：跟随系统、浅色、深色（theme.js 画出来）===== */
+.theme-pick { display: inline-flex; flex: none; gap: 2px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.theme-pick button { min-height: 30px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 800; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+.theme-pick button:hover { color: var(--ink); }
+.theme-pick .is-on { background: var(--panel); color: var(--accent-dark); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+:where(:root[data-theme="dark"]) .theme-pick .is-on { background: #2f443b; }
+.theme-pick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 手机顶上的一个小按钮：写着现在是哪一种，点一下换下一种 */
+.theme-one { min-height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--accent-dark); font-size: 13px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.narrow { display: none; }
+.nav-side { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.nav-side .badge { display: block; min-width: 0; overflow: hidden; line-height: 32px; text-overflow: ellipsis; white-space: nowrap; }
+.theme-row { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+@media (max-width: 700px) { .nav-side .wide { display: none; } .nav-side .narrow { display: inline; } .practice-nav .ghost-link { padding: 0 14px; white-space: nowrap; } }
+
+/* ===== 首页 ===== */
+.portal-app .mode-grid { grid-template-columns: 1.3fr 1fr 1fr; }
+.portal-app .mode-card p { flex: 1; margin: 0 0 20px; }
+.portal-app .mode-card .eyebrow { flex: none; margin: 0; }
+.portal-app .mode-card-lead { border-color: transparent; background: linear-gradient(150deg, #173f33, #1f7a63 72%, #2b8a70); color: #fff; }
+.portal-app .mode-card-lead p, .portal-app .mode-card-lead .eyebrow { color: rgba(255, 255, 255, .86); }
+.portal-app .mode-card-lead .mode-link { background: #fff; color: #155c4a; }
+.portal-app .mode-card-lead .mode-link:hover { background: #e6f4ee; }
+.portal-app .nickname-row { display: flex; gap: 10px; margin-top: 12px; }
+.portal-app .nickname-row input { flex: 1; min-width: 0; max-width: 420px; }
+.portal-app .nickname-row button { flex: none; }
+.portal-app .panel-head .badge { align-self: flex-start; }
+.portal-profile .panel-head > div { min-width: 0; }
+.portal-profile .badge { flex: none; }
+#displayNickname, #nicknameMsg { overflow-wrap: anywhere; }
+#data { scroll-margin-top: 16px; }
+.front-foot { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; align-items: stretch; margin-top: 16px; }
+.front-foot .panel { margin-top: 0; }
+.front-foot h3 { margin: 0 0 12px; }
+.front-foot dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; line-height: 1.75; }
+.front-foot dt { color: var(--ink); font-weight: 800; }
+.front-foot dd { margin: 0; color: var(--muted); }
+.source-panel { display: flex; flex-direction: column; }
+.source-panel p { flex: 1; margin: 0 0 18px; color: var(--muted); line-height: 1.75; }
+.source-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.source-links a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+/* 别的页面最下面的一行 */
+.site-foot { margin: 26px 0 4px; color: var(--muted); font-size: 13px; line-height: 1.9; text-align: center; }
+.site-foot a { color: var(--accent-dark); font-weight: 700; }
+:where(:root[data-theme="dark"]) .site-foot a { color: #8fd3bd; }
+@media (max-width: 900px) { .portal-app .mode-grid { grid-template-columns: 1fr 1fr; } .portal-app .mode-card-lead { grid-column: 1 / -1; min-height: 0; } .front-foot { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .portal-app .mode-grid { grid-template-columns: 1fr; } .portal-app .mode-card { min-height: 0; } .front-foot dl { grid-template-columns: 1fr; gap: 2px; } .front-foot dd { margin-bottom: 10px; } }

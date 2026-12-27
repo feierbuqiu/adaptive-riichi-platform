@@ -6,14 +6,16 @@ const vm = require("node:vm");
 const { URL } = require("node:url");
 const { DatabaseSync } = require("node:sqlite");
 const { createPracticeService } = require("./practice");
+const { createArenaService } = require("./arena");
 const { runMigrations } = require("./migrations");
+const { createSettings } = require("./settings");
 const { IS_PROD, CONFIG, SECRET } = require("./config");
 const { createJobLock } = require("./jobs");
 const { newRequestId, routeTemplate, accessLog } = require("./logging");
 const { createSecretBox } = require("./secrets");
 const { createWebauthn } = require("./webauthn");
 const { createCrypto } = require("./crypto");
-const { createNet } = require("./net");
+const { createNet, addressBlock } = require("./net");
 const { verifyTotp } = require("./totp");
 const { norm, nonempty, pairKey, sqlPlaceholders, parseJsonSafe } = require("./util");
 const { parseCookies, cookie, adminCookie, clearCookie, json, text, readJson, errorBody } = require("./http");
@@ -36,17 +38,19 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const ADMIN_SESSION_COOKIE = IS_PROD ? "__Host-admin_session" : "admin_session";
 
-// The production database lives on an explicit writable mount. Avoid touching
+// The database lives on an explicit writable mount. Avoid touching
 // /app/data when the container root filesystem is read-only.
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
 db.exec("PRAGMA journal_mode=WAL");
 db.exec("PRAGMA foreign_keys=ON");
-db.exec("PRAGMA busy_timeout=5000"); // OPS-003: tolerate brief write contention during deploy overlap
+db.exec("PRAGMA busy_timeout=5000"); // tolerate brief write contention while two versions overlap during a deployment
 let practiceService = null;
+let arenaService = null;
 
 const MIME = {
   ".html": "text/html;charset=utf-8",
+  ".txt": "text/plain;charset=utf-8",
   ".js": "application/javascript;charset=utf-8",
   ".css": "text/css;charset=utf-8",
   ".png": "image/png",
@@ -139,7 +143,7 @@ function isTencentMobileBrowser(req) {
   return mobile && (wechat || qqBrowser || qqInApp);
 }
 
-const RATE_LIMIT_MAX_KEYS = 50000; // SEC-003：硬容量上限，防止内存无界增长
+const RATE_LIMIT_MAX_KEYS = 50000; // 硬容量上限，防止内存无界增长
 const rateLimiter = new FixedWindowRateLimiter({ maxKeys: RATE_LIMIT_MAX_KEYS });
 
 function pruneRateLimitBuckets() {
@@ -147,20 +151,18 @@ function pruneRateLimitBuckets() {
 }
 
 function checkRateLimit(req, scope, limit, windowSeconds) {
-  const ip = clientIp(req) || "noip";
+  const ip = addressBlock(clientIp(req)); // one IPv6 connection owns a whole /64 of addresses
   const identityId = (() => {
     try { return getIdentity(req)?.id || null; } catch { return null; }
   })();
-  const globalResult = rateLimiter.consume([
-    { key: "global:all", limit: CONFIG.globalRateLimitPerMinute, layer: "global" },
-  ], 60);
-  if (!globalResult.allowed) return globalResult;
   const rules = [
     { key: `scope:${scope}`, limit: Math.max(limit, Math.ceil(limit * CONFIG.rateLimitScopeMultiplier)), layer: "endpoint" },
     { key: `ip:${scope}:${ip}`, limit, layer: "ip" },
   ];
   if (identityId) rules.push({ key: `identity:${scope}:${identityId}`, limit, layer: "identity" });
-  return rateLimiter.consume(rules, windowSeconds);
+  // The caller's own limits first: requests refused there must not use up everybody's budget.
+  const own = rateLimiter.consume(rules, windowSeconds);
+  return own.allowed ? rateLimiter.consume([{ key: "global:all", limit: CONFIG.globalRateLimitPerMinute, layer: "global" }], 60) : own;
 }
 
 function adminLoginAccountRule(username) {
@@ -171,7 +173,7 @@ function adminLoginAccountRule(username) {
   };
 }
 
-// PERF-001：聚类重建移出请求链——指纹/申诉只标记“需要重算”，由单实例后台任务合并执行
+// 聚类重建移出请求链：指纹、申诉只标记“需要重算”，由单实例后台任务合并执行
 let clusterRebuildDirty = false;
 let clusterRebuildRunning = false;
 let clusterRebuildFailures = 0;
@@ -354,14 +356,13 @@ function migrateLegacySchema() {
 }
 
 function initSchema() {
-  // ENG-003: the core schema is created and recorded by ordered, immutable migrations
-  // (migrations/001_core.sql). Every statement is idempotent, so on the existing
-  // production database this only records the baseline in schema_migrations without
+  // The core schema is created and recorded by ordered, immutable migrations
+  // (migrations/001_core.sql). Every statement is idempotent, so on a database that
+  // already has the tables this only records the baseline in schema_migrations without
   // altering any data.
-  runMigrations(db, { dir: MIGRATIONS_DIR, ids: ["001_core.sql", "003_observability.sql", "004_webauthn.sql"] });
+  runMigrations(db, { dir: MIGRATIONS_DIR, ids: ["001_core.sql", "003_observability.sql", "004_webauthn.sql", "013_site_settings.sql"] });
   // Idempotent legacy data backfill for databases created before the migration baseline.
-  // No-op on fresh databases and on current production; retained as a safety net until a
-  // destructive-migration drill retires it.
+  // No-op on fresh databases.
   migrateLegacySchema();
 }
 
@@ -442,9 +443,25 @@ function getIdentity(req) {
   return row;
 }
 
-function mintIdentity(req, res) {
-  const raw = crypto.randomBytes(32).toString("hex");
-  const identityId = id("idn");
+// Keep the navigation cookie for first-visit reliability. Only a browser returning
+// it to an identity-aware API needs a durable row. A bare HTML GET has no DB cost.
+function provisionalIdentity(req) {
+  const token = parseCookies(req.headers.cookie).identity || "";
+  const match = /^(idn_[a-f0-9]{32})\.(\d{13})-([a-f0-9]{64})$/.exec(token);
+  if (!match) return null;
+  const [, identityId, stamp, signature] = match;
+  const age = nowMs() - Number(stamp);
+  if (age < 0 || age > 10 * 60000 || !safeEqualHex(hmac(`visit|${identityId}|${stamp}`), signature)) return null;
+  return { identityId, raw: stamp + "-" + signature };
+}
+
+function issueVisit(res) {
+  const identityId = id("idn"), stamp = nowMs();
+  const raw = stamp + "-" + hmac(`visit|${identityId}|${stamp}`);
+  return cookie("identity", `${identityId}.${raw}`, { maxAge: CONFIG.identityTtlDays * 86400 });
+}
+
+function persistIdentity(req, identityId, raw) {
   const csrf = crypto.randomBytes(24).toString("hex");
   const ttlSeconds = 60 * 60 * 24 * CONFIG.identityTtlDays;
   const expires = new Date(nowMs() + ttlSeconds * 1000).toISOString();
@@ -452,12 +469,24 @@ function mintIdentity(req, res) {
     INSERT INTO identities (id, secret_hash, csrf_token, max_attempts, device_hash, created_at, expires_at, last_seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(identityId, sha(raw), csrf, CONFIG.maxAttempts, deviceHash(req), nowIso(), expires, nowIso());
-  res.__identityCookie = cookie("identity", `${identityId}.${raw}`, { maxAge: ttlSeconds });
   return db.prepare("SELECT * FROM identities WHERE id = ?").get(identityId);
 }
 
+function mintIdentity(req, res) {
+  const identityId = id("idn"), raw = crypto.randomBytes(32).toString("hex");
+  res.__identityCookie = cookie("identity", `${identityId}.${raw}`, { maxAge: CONFIG.identityTtlDays * 86400 });
+  return persistIdentity(req, identityId, raw);
+}
+
+function visitingIdentity(req) {
+  const existing = getIdentity(req);
+  if (existing || req.method !== "GET") return existing;
+  const pending = provisionalIdentity(req);
+  return pending ? persistIdentity(req, pending.identityId, pending.raw) : null;
+}
+
 function requireIdentity(req, res) {
-  const idn = getIdentity(req);
+  const idn = visitingIdentity(req);
   if (!idn) {
     json(res, 401, errorBody(req, "UNAUTHENTICATED", "会话已失效，请刷新页面后重试。"));
     return null;
@@ -471,15 +500,8 @@ function requireIdentity(req, res) {
 }
 
 function requireAdmin(req, res) {
-  const cookies = parseCookies(req.headers.cookie);
-  const value = cookies[ADMIN_SESSION_COOKIE];
-  if (!value || !value.includes(".")) {
-    json(res, 401, errorBody(req, "ADMIN_UNAUTHENTICATED", "请先登录管理员账号。"));
-    return null;
-  }
-  const [sid, raw] = value.split(".");
-  const session = db.prepare("SELECT * FROM admin_sessions WHERE id = ?").get(sid);
-  if (!session || new Date(session.expires_at).getTime() < nowMs() || !safeEqualHex(sha(raw), session.session_hash)) {
+  const session = getAdminSession(req);
+  if (!session) {
     json(res, 401, errorBody(req, "ADMIN_UNAUTHENTICATED", "请先登录管理员账号。"));
     return null;
   }
@@ -503,7 +525,16 @@ function getAdminSession(req) {
   if (!value || !value.includes(".")) return null;
   const [sid, raw] = value.split(".");
   const session = db.prepare("SELECT * FROM admin_sessions WHERE id = ?").get(sid);
-  if (!session || new Date(session.expires_at).getTime() < nowMs() || !safeEqualHex(sha(raw), session.session_hash)) return null;
+  if (!session || !safeEqualHex(sha(raw), session.session_hash)) return null;
+  const now = nowMs();
+  const created = Date.parse(session.created_at);
+  const lastSeen = Date.parse(session.last_seen_at);
+  const expires = Date.parse(session.expires_at);
+  if (![created, lastSeen, expires].every(Number.isFinite)
+      || now >= expires
+      || now - created >= CONFIG.adminSessionDays * 24 * 60 * 60 * 1000
+      || now - lastSeen >= CONFIG.adminSessionIdleMinutes * 60 * 1000) return null;
+  if (!db.prepare("SELECT 1 FROM admin_users WHERE id = ? AND disabled = 0").get(session.admin_user_id)) return null;
   return session;
 }
 
@@ -511,23 +542,24 @@ function getAdminSession(req) {
 // Sample
 // ---------------------------------------------------------------------------
 
+// ChoicesForTheSample.txt: one option per line, the right one with a * in front.
 function sampleOptions() {
   const file = path.join(SOURCE_ROOT, "ChoicesForTheSample.txt");
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  return lines.filter((x) => x.toLowerCase() !== "choices:");
+  const options = lines.filter((x) => x.toLowerCase() !== "choices:");
+  return { options: options.map((x) => x.replace(/^\*\s*/, "")), correctIndex: options.findIndex((x) => x.startsWith("*")) };
 }
 
 function publicSample(identity) {
   const status = identity.sample_status || "not_started";
   const selectedIndex = identity.sample_selected_index;
-  const options = sampleOptions();
-  const correctIndex = options.indexOf("3s");
+  const { options, correctIndex } = sampleOptions();
   const answered = selectedIndex != null;
   return {
     csrf: identity.csrf_token,
     sampleStatus: status,
     selected: answered ? options[selectedIndex] : null,
-    correctAnswer: answered ? "3s" : null,
+    correctAnswer: answered ? options[correctIndex] ?? null : null,
     isCorrect: answered ? selectedIndex === correctIndex : null,
     question: {
       imageUrl: "/assets/sample-question?v=j1",
@@ -543,7 +575,7 @@ function publicSample(identity) {
 }
 
 // ---------------------------------------------------------------------------
-// Psychometric engine (preserved)
+// Psychometric engine
 // ---------------------------------------------------------------------------
 
 function logistic(x) {
@@ -554,16 +586,16 @@ function scoreFromTheta(theta) {
   return Math.max(0, Math.min(100, Math.round(CONFIG.scoreCenter + CONFIG.scoreMultiplier * theta)));
 }
 
-const TIERS = ["初心", "雀士", "雀杰", "雀豪", "雀圣", "魂天"];
+const TIERS = ["入门", "初级", "中级", "高级", "专家", "顶尖"];
 
 function tierFromScore(score, belowThreshold) {
   if (belowThreshold) return "见习";
-  if (score < 30) return "初心";
-  if (score < 45) return "雀士";
-  if (score < 60) return "雀杰";
-  if (score < 75) return "雀豪";
-  if (score < 90) return "雀圣";
-  return "魂天";
+  if (score < 30) return "入门";
+  if (score < 45) return "初级";
+  if (score < 60) return "中级";
+  if (score < 75) return "高级";
+  if (score < 90) return "专家";
+  return "顶尖";
 }
 
 function messageFromScore(score, belowThreshold) {
@@ -1288,6 +1320,7 @@ function adminClusterPayload() {
 let _lbCache = { at: 0, data: null };
 
 function invalidateLeaderboard() {
+  if (arenaService) arenaService.refresh(); // names and exclusions show there too
   _lbCache = { at: 0, data: null };
 }
 
@@ -1473,241 +1506,52 @@ function deleteAttemptRecord(attemptId, adminId) {
   return summary;
 }
 
+// Names have to survive being shown: no control characters, no invisible or right-to-left
+// tricks, no towers of accents, at most sixteen characters, and something to see at all.
 function sanitizeNickname(raw) {
-  let s = String(raw == null ? "" : raw);
-  s = s.replace(/[\x00-\x1f\x7f]/g, "").replace(/[<>]/g, "").trim();
-  return s.slice(0, 16);
+  const s = String(raw == null ? "" : raw).normalize("NFC").replace(/[\p{C}\u115f\u1160\u2800\u3164\uffa0<>]/gu, "").replace(/\s+/g, " ").replace(/(\p{M}{2})\p{M}+/gu, "$1").trim();
+  const short = Array.from(s).slice(0, 16).join("").trim();
+  return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(short) ? short : "";
 }
 
 function defaultNicknameForIdentity(identityId) {
   if (!identityId) return `${CONFIG.defaultNickname}0000`;
-  let value = Number.parseInt(hmac(`default-nickname:${identityId}`).slice(0, 8), 16) % 10000;
-  if (value === 8964) value = 8965;
+  const value = Number.parseInt(hmac(`default-nickname:${identityId}`).slice(0, 8), 16) % 10000;
   return `${CONFIG.defaultNickname}${String(value).padStart(4, "0")}`;
 }
 
 function displayNickname(nickname, identityId = null) {
-  const clean = sanitizeNickname(nickname);
-  if (clean && clean !== `${CONFIG.defaultNickname}8964`) return clean;
-  return defaultNicknameForIdentity(identityId);
+  return sanitizeNickname(nickname) || defaultNicknameForIdentity(identityId);
 }
 
-function nicknameReviewRemaining(identity) {
-  const failures = Number(identity.nickname_review_failures || 0);
-  const locked = Boolean(identity.nickname_review_locked);
-  return locked ? 0 : Math.max(0, CONFIG.nicknameReviewMaxFailures - failures);
-}
-
-function resetNicknameReview(identityId, roundNumber) {
-  db.prepare(`
-    UPDATE identities
-    SET nickname_review_failures = 0,
-        nickname_review_locked = 0,
-        nickname_review_status = ?,
-        nickname_reviewed_at = ?,
-        nickname_review_request_id = NULL,
-        nickname_review_label = NULL,
-        nickname_review_suggestion = NULL,
-        last_seen_at = ?
-    WHERE id = ?
-  `).run(`practice_round_${roundNumber}_reset`, nowIso(), nowIso(), identityId);
-}
-
-function tc3Hmac(key, msg, encoding) {
-  return crypto.createHmac("sha256", key).update(msg, "utf8").digest(encoding);
-}
-
-function tc3Date(timestamp) {
-  return new Date(timestamp * 1000).toISOString().slice(0, 10);
-}
-
-function tencentTmsConfigured() {
-  return Boolean(CONFIG.tencentTmsSecretId && CONFIG.tencentTmsSecretKey);
-}
-
-function localNicknamePrecheck(nickname) {
-  const value = String(nickname || "").toLowerCase();
-  const compact = value.replace(/\s+/g, "");
-  const rules = [
-    { label: "LocalSensitiveDefault", pattern: /逍遥雀士\s*8964/i },
-    { label: "LocalAd", pattern: /(加我|私聊|关注|领取|领红包|优惠券|返现|代打|陪玩|推广|广告|进群|入群|群号|微信|微.?信|v信|vx|qq|q群|http|www\.|\.com|\.cn)/i },
-    { label: "LocalPolitical", pattern: /(习近平|共产党|国民党|民进党|台独|港独|法轮功|政治|民主革命|六四|64事件)/i },
-    { label: "LocalAbuse", pattern: /(傻逼|操你|艹|妈的|去死|滚|废物|垃圾)/i },
-  ];
-  for (const rule of rules) {
-    if (rule.pattern.test(value) || rule.pattern.test(compact)) {
-      return {
-        blocked: true,
-        suggestion: "Block",
-        label: rule.label,
-        provider: "local_rule",
-      };
-    }
-  }
-  return { blocked: false };
-}
-
-async function moderateNicknameWithTencent(nickname, identity) {
-  if (!tencentTmsConfigured()) {
-    if (!IS_PROD) {
-      return { available: false, passed: true, suggestion: "Pass", label: "DevBypass", provider: "disabled_dev" };
-    }
-    return { available: false, passed: false, suggestion: "Unavailable", label: "ProviderNotConfigured", provider: "tencent_tms" };
-  }
-
-  const host = CONFIG.tencentTmsEndpoint;
-  const service = "tms";
-  const action = "TextModeration";
-  const version = "2020-12-29";
-  const timestamp = Math.floor(Date.now() / 1000);
-  const date = tc3Date(timestamp);
-  const contentType = "application/json; charset=utf-8";
-  const payload = JSON.stringify({
-    Content: Buffer.from(nickname, "utf8").toString("base64"),
-    BizType: CONFIG.tencentTmsBizType,
-    DataId: id("nick").slice(0, 64),
-    Type: "TEXT",
-    SourceLanguage: "zh",
-    SessionId: identity.id.slice(0, 64),
+// One name for the whole site, tied to the identity in the cookie. It is picked once;
+// the administrator can change it, clear it or let the player pick again.
+function applyNickname(identity, raw) {
+  const nickname = sanitizeNickname(raw);
+  const fresh = db.prepare("SELECT * FROM identities WHERE id = ?").get(identity.id);
+  const say = (row, extra) => ({
+    status: 200,
+    nickname: row.nickname || null,
+    displayNickname: displayNickname(row.nickname, row.id),
+    defaultNickname: defaultNicknameForIdentity(row.id),
+    nicknameLocked: Boolean(row.nickname_locked),
+    ...extra,
   });
-
-  const canonicalHeaders = [
-    `content-type:${contentType}`,
-    `host:${host}`,
-    `x-tc-action:${action.toLowerCase()}`,
-    "",
-  ].join("\n");
-  const signedHeaders = "content-type;host;x-tc-action";
-  const canonicalRequest = [
-    "POST",
-    "/",
-    "",
-    canonicalHeaders,
-    signedHeaders,
-    sha(payload),
-  ].join("\n");
-  const credentialScope = `${date}/${service}/tc3_request`;
-  const stringToSign = [
-    "TC3-HMAC-SHA256",
-    String(timestamp),
-    credentialScope,
-    sha(canonicalRequest),
-  ].join("\n");
-  const secretDate = tc3Hmac(`TC3${CONFIG.tencentTmsSecretKey}`, date);
-  const secretService = tc3Hmac(secretDate, service);
-  const secretSigning = tc3Hmac(secretService, "tc3_request");
-  const signature = tc3Hmac(secretSigning, stringToSign, "hex");
-  const authorization = `TC3-HMAC-SHA256 Credential=${CONFIG.tencentTmsSecretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CONFIG.tencentTmsTimeoutMs);
-  try {
-    const response = await fetch(`https://${host}/`, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        Authorization: authorization,
-        "Content-Type": contentType,
-        Host: host,
-        "X-TC-Action": action,
-        "X-TC-Timestamp": String(timestamp),
-        "X-TC-Version": version,
-        "X-TC-Region": CONFIG.tencentTmsRegion,
-        "X-TC-Language": "zh-CN",
-      },
-      body: payload,
-    });
-    const textBody = await response.text();
-    const data = textBody ? JSON.parse(textBody) : {};
-    const out = data.Response || {};
-    if (!response.ok || out.Error) {
-      return {
-        available: false,
-        passed: false,
-        suggestion: out.Error ? out.Error.Code : `HTTP_${response.status}`,
-        label: "ProviderError",
-        requestId: out.RequestId || null,
-        provider: "tencent_tms",
-      };
-    }
-    return {
-      available: true,
-      passed: out.Suggestion === "Pass",
-      suggestion: out.Suggestion || "",
-      label: out.Label || "",
-      subLabel: out.SubLabel || "",
-      score: out.Score == null ? null : Number(out.Score),
-      requestId: out.RequestId || null,
-      provider: "tencent_tms",
-    };
-  } catch (err) {
-    return {
-      available: false,
-      passed: false,
-      suggestion: err && err.name === "AbortError" ? "Timeout" : "RequestFailed",
-      label: "ProviderError",
-      requestId: null,
-      provider: "tencent_tms",
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function writeNicknameReview(identityId, nickname, moderation) {
-  const now = nowIso();
-  if (moderation.passed) {
-    db.prepare(`
-      UPDATE identities
-      SET nickname = ?,
-          nickname_review_locked = 1,
-          nickname_review_status = 'pass',
-          nickname_reviewed_at = ?,
-          nickname_review_request_id = ?,
-          nickname_review_label = ?,
-          nickname_review_suggestion = ?,
-          last_seen_at = ?
-      WHERE id = ?
-    `).run(nickname, now, moderation.requestId || null, moderation.label || null, moderation.suggestion || null, now, identityId);
-    invalidateLeaderboard();
-    return db.prepare("SELECT * FROM identities WHERE id = ?").get(identityId);
-  }
-
-  const current = db.prepare("SELECT * FROM identities WHERE id = ?").get(identityId);
-  const failures = Number(current.nickname_review_failures || 0) + (moderation.available ? 1 : 0);
-  const locked = moderation.available && failures >= CONFIG.nicknameReviewMaxFailures ? 1 : Number(current.nickname_review_locked || 0);
-  db.prepare(`
-    UPDATE identities
-    SET nickname = NULL,
-        nickname_review_failures = ?,
-        nickname_review_locked = ?,
-        nickname_review_status = ?,
-        nickname_reviewed_at = ?,
-        nickname_review_request_id = ?,
-        nickname_review_label = ?,
-        nickname_review_suggestion = ?,
-        last_seen_at = ?
-    WHERE id = ?
-  `).run(
-    failures,
-    locked,
-    moderation.available ? "reject" : "unavailable",
-    now,
-    moderation.requestId || null,
-    moderation.label || null,
-    moderation.suggestion || null,
-    now,
-    identityId,
-  );
+  if (fresh.nickname_locked) return say(fresh, { ok: false, message: "昵称只能设一次，要改请找管理员。" });
+  if (!nickname) return String(raw || "").trim() ? { status: 400, error: "这个名字显示不出来，换一个试试吧～" } : say(fresh, { ok: true });
+  if (Array.from(nickname).length < 2) return { status: 400, error: "昵称至少 2 个字符。" };
+  // What cannot be shown is taken out of a name. The player sees the result first, and it is saved once he sends that very form.
+  if (nickname !== raw) return say(fresh, { ok: false, proposed: nickname, message: "已整理昵称，请检查显示的名字，确认后再保存。" });
+  db.prepare("UPDATE identities SET nickname = ?, nickname_locked = 1, nickname_set_at = ?, last_seen_at = ? WHERE id = ?").run(nickname, nowIso(), nowIso(), identity.id);
   invalidateLeaderboard();
-  return db.prepare("SELECT * FROM identities WHERE id = ?").get(identityId);
+  return say(db.prepare("SELECT * FROM identities WHERE id = ?").get(identity.id), { ok: true, saved: true });
 }
 
 // ---------------------------------------------------------------------------
 // Static
 // ---------------------------------------------------------------------------
 
-// PERF: cache small static file buffers in memory so repeat requests avoid synchronous
+// Cache small static file buffers in memory so repeat requests avoid synchronous
 // filesystem syscalls on the event loop. Deploys replace the process (and its container),
 // so cached entries never go stale within a process lifetime.
 const STATIC_CACHE = new Map(); // filePath -> { body, mime, len }
@@ -1735,6 +1579,16 @@ function serveFile(res, filePath, cache = "public, max-age=3600", headOnly = fal
     return;
   }
   res.end(entry.body);
+}
+
+// The site owner looks at a round of the arena on the arena's own table: the same page, made to fetch
+// from the admin side and to take no answers. Without an admin session it shows nothing but a request to log in.
+function lookPage() {
+  const swaps = [
+    ['<title>读牌擂台</title>', "<title>翻开看一轮</title>"], ['class="user-app arena-app"', 'class="user-app arena-app looking"'], ['<a class="ghost-link" href="/" id="homeLink">← 返回总览</a>', '<a class="ghost-link" href="/admin#arena" id="homeLink">← 回后台</a>'],
+    ["<h1>读牌擂台</h1>", '<h1 id="lookTitle">翻开看一轮</h1>'], [/\n\s*<script src="\/fp\.js[^\n]*/, ""], [/(\n\s*)(<script src="\/arena\.js\?v=([^"]+)")/, '$1<script src="/admin/look.js?v=$3"></script>$1$2'],
+  ];
+  return swaps.reduce((page, [from, to]) => { const next = page.replace(from, to); if (next === page) throw new Error(`arena.html has changed: ${from}`); return next; }, fs.readFileSync(path.join(PUBLIC_DIR, "arena.html"), "utf8"));
 }
 
 function staticCacheFor(filePath) {
@@ -1813,7 +1667,7 @@ function pruneRumEvents() {
 }
 
 async function handleUserApi(req, res, url) {
-  // OPS-005: anonymous, same-origin RUM beacon. No identity or CSRF (it fires on pagehide),
+  // Anonymous, same-origin telemetry beacon. No identity or CSRF (it fires on pagehide),
   // bounded and rate-limited, and it must never surface an error to the client.
   if (req.method === "POST" && url.pathname === "/api/rum") {
     const limited = checkRateLimit(req, "rum", 60, 60);
@@ -1830,10 +1684,14 @@ async function handleUserApi(req, res, url) {
     });
   }
 
+  if (url.pathname === "/api/site/availability" && req.method === "GET") {
+    return json(res, 200, { practiceEnabled: practiceOpen(), arenaEnabled: arenaService.enabled() });
+  }
   if (practiceService) {
     const practiceHandled = await practiceService.handleUserApi(req, res, url);
     if (practiceHandled !== false) return practiceHandled;
   }
+  if (arenaService && (await arenaService.handleUserApi(req, res, url)) !== false) return true;
 
   const examApi = url.pathname === "/api/leaderboard"
     || url.pathname.startsWith("/api/sample")
@@ -1885,7 +1743,7 @@ async function handleUserApi(req, res, url) {
     if (!limited.allowed) {
       return json(res, 429, { error: "请求过于频繁，请稍后再试。", retryAfterSeconds: limited.retryAfterSeconds }, { "Retry-After": String(limited.retryAfterSeconds) });
     }
-    let identity = getIdentity(req);
+    let identity = visitingIdentity(req);
     let setCookieHeader = null;
     if (!identity) {
       const identityCreateLimit = checkRateLimit(req, "identity_create", CONFIG.identityCreateRateLimitPerHour, 60 * 60);
@@ -1913,9 +1771,9 @@ async function handleUserApi(req, res, url) {
       defaultNickname: defaultNicknameForIdentity(identity.id),
       displayNickname: displayNickname(identity.nickname, identity.id),
       examEnabled: CONFIG.examEnabled,
-      practiceEnabled: true,
-      nicknameReviewRemaining: nicknameReviewRemaining(identity),
-      nicknameReviewLocked: Boolean(identity.nickname_review_locked),
+      practiceEnabled: practiceOpen(),
+      arenaEnabled: arenaService.enabled(),
+      nicknameLocked: Boolean(identity.nickname_locked),
     };
     return json(res, 200, payload, setCookieHeader ? { "Set-Cookie": setCookieHeader } : {});
   }
@@ -1931,7 +1789,7 @@ async function handleUserApi(req, res, url) {
     if (!identity) return;
     const body = await readJson(req);
     const idx = Number(body.selectedIndex);
-    const options = sampleOptions();
+    const { options } = sampleOptions();
     if (!Number.isInteger(idx) || idx < 0 || idx >= options.length) return json(res, 400, { error: "请选择一个样题选项。" });
     db.prepare("UPDATE identities SET sample_status = 'answered', sample_selected_index = ? WHERE id = ?").run(idx, identity.id);
     const fresh = db.prepare("SELECT * FROM identities WHERE id = ?").get(identity.id);
@@ -1958,88 +1816,8 @@ async function handleUserApi(req, res, url) {
       });
     }
     const body = await readJson(req);
-    const nickname = sanitizeNickname(body.nickname);
-    const fresh = db.prepare("SELECT * FROM identities WHERE id = ?").get(identity.id);
-    if (fresh.nickname_review_locked) {
-      return json(res, 200, {
-        ok: false,
-        rejected: true,
-        locked: true,
-        canRetry: false,
-        message: "当前昵称本轮已设定，暂不能再次修改。",
-        nickname: fresh.nickname || null,
-        displayNickname: displayNickname(fresh.nickname, fresh.id),
-        defaultNickname: defaultNicknameForIdentity(fresh.id),
-        nicknameReviewRemaining: 0,
-        nicknameReviewLocked: true,
-        csrf: identity.csrf_token,
-      });
-    }
-    if (!nickname) {
-      db.prepare(`
-        UPDATE identities
-        SET nickname = NULL,
-            nickname_review_status = 'default',
-            nickname_reviewed_at = ?,
-            last_seen_at = ?
-        WHERE id = ?
-      `).run(nowIso(), nowIso(), identity.id);
-      invalidateLeaderboard();
-      return json(res, 200, {
-        ok: true,
-        nickname: null,
-        displayNickname: defaultNicknameForIdentity(identity.id),
-        defaultNickname: defaultNicknameForIdentity(identity.id),
-        nicknameReviewRemaining: nicknameReviewRemaining(fresh),
-        nicknameReviewLocked: Boolean(fresh.nickname_review_locked),
-        csrf: identity.csrf_token,
-      });
-    }
-    if (nickname.length < 2) return json(res, 400, { error: "昵称至少 2 个字符。", csrf: identity.csrf_token });
-
-    let moderation = await moderateNicknameWithTencent(nickname, fresh);
-    const localRule = localNicknamePrecheck(nickname);
-    if (moderation.passed && localRule.blocked) {
-      moderation = {
-        ...moderation,
-        passed: false,
-        available: true,
-        suggestion: localRule.suggestion,
-        label: localRule.label,
-        provider: `${moderation.provider}+${localRule.provider}`,
-      };
-    }
-    const updated = writeNicknameReview(fresh.id, nickname, moderation);
-    const remaining = nicknameReviewRemaining(updated);
-    if (moderation.passed) {
-      return json(res, 200, {
-        ok: true,
-        approved: true,
-        nickname,
-        displayNickname: nickname,
-        defaultNickname: defaultNicknameForIdentity(fresh.id),
-        nicknameReviewRemaining: remaining,
-        nicknameReviewLocked: Boolean(updated.nickname_review_locked),
-        csrf: identity.csrf_token,
-      });
-    }
-
-    const locked = Boolean(updated.nickname_review_locked);
-    const message = locked
-      ? "已为你使用默认名称。"
-      : "哎呀，这个名字暂时用不了，换一个试试吧～";
-    return json(res, 200, {
-      ok: false,
-      locked,
-      canRetry: !locked,
-      message,
-      nickname: null,
-      displayNickname: defaultNicknameForIdentity(fresh.id),
-      defaultNickname: defaultNicknameForIdentity(fresh.id),
-      nicknameReviewRemaining: remaining,
-      nicknameReviewLocked: locked,
-      csrf: identity.csrf_token,
-    });
+    const { status, ...result } = applyNickname(identity, body.nickname);
+    return json(res, status, { ...result, csrf: identity.csrf_token });
   }
 
   if (req.method === "POST" && url.pathname === "/api/fp") {
@@ -2080,7 +1858,7 @@ async function handleUserApi(req, res, url) {
       str(c.webglVendor, 128), str(c.webglRenderer, 256), str(c.webglHash, 64), JSON.stringify(c).slice(0, 2000), nowIso(),
     );
     db.prepare("UPDATE identities SET last_fingerprint_id = ? WHERE id = ?").run(fingerprintId, identity.id);
-    markClusterRebuildDirty(); // PERF-001：只标记需要重算，由后台任务合并执行，不在请求内做全量聚类
+    markClusterRebuildDirty(); // 只标记需要重算，由后台任务合并执行，不在请求内做全量聚类
     return json(res, 200, { ok: true, csrf: identity.csrf_token });
   }
 
@@ -2257,9 +2035,7 @@ async function handleUserApi(req, res, url) {
 // Admin API
 // ---------------------------------------------------------------------------
 
-// Issues an administrator session after any successful login factor (password+TOTP,
-// passkey, or recovery code). Long-lived so the same device stays logged in; re-auth is a
-// single passkey tap.
+// Issues a bounded administrator session after a successful login factor.
 function issueAdminSession(req, res, admin, method) {
   const raw = crypto.randomBytes(32).toString("hex");
   const sid = id("ases");
@@ -2277,7 +2053,7 @@ async function handleAdminApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/admin/me") {
     const session = getAdminSession(req);
     if (!session) return json(res, 200, { loggedIn: false, passwordLogin: CONFIG.adminPasswordLogin });
-    return json(res, 200, { loggedIn: true, csrf: session.csrf_token, passwordLogin: CONFIG.adminPasswordLogin });
+    return json(res, 200, { loggedIn: true, csrf: session.csrf_token, passwordLogin: CONFIG.adminPasswordLogin, arenaEnabled: arenaService.enabled() });
   }
   if (req.method === "POST" && url.pathname === "/api/admin/login") {
     if (!CONFIG.adminPasswordLogin) return json(res, 403, errorBody(req, "PASSWORD_LOGIN_DISABLED", "密码登录已停用，请使用 Passkey 登录。"));
@@ -2388,9 +2164,20 @@ async function handleAdminApi(req, res, url) {
     return json(res, 200, { codes, csrf });
   }
 
+  if (url.pathname === "/api/admin/practice/open" && req.method === "GET") return json(res, 200, { open: practiceOpen(), csrf });
+  if (url.pathname === "/api/admin/practice/open" && req.method === "POST") {
+    const { open } = (await readJson(req)) || {};
+    if (typeof open !== "boolean") return json(res, 400, { error: "参数无效。", csrf });
+    if (open !== practiceOpen()) settings.set("practice_open", open, { adminId: admin.id, action: "admin_toggle_practice" });
+    return json(res, 200, { ok: true, open: practiceOpen(), csrf });
+  }
   if (practiceService) {
     const practiceHandled = await practiceService.handleAdminApi(req, res, url, admin, csrf);
     if (practiceHandled !== false) return practiceHandled;
+  }
+  if (arenaService && arenaService.enabled()) {
+    const arenaHandled = await arenaService.handleAdminApi(req, res, url, admin, csrf);
+    if (arenaHandled !== false) return arenaHandled;
   }
 
   if (req.method === "GET" && url.pathname === "/api/admin/dashboard") {
@@ -2589,8 +2376,7 @@ async function handleAdminApi(req, res, url) {
     const practiceRows = practiceService ? practiceService.adminIdentityIndex() : [];
     const practiceByIdentity = new Map(practiceRows.map((row) => [row.identityId, row]));
     let rows = db.prepare(`
-      SELECT i.id, i.nickname, i.nickname_review_status, i.nickname_review_locked,
-             i.nickname_review_failures, i.used_attempts, i.max_attempts,
+      SELECT i.id, i.nickname, i.nickname_locked, i.used_attempts, i.max_attempts,
              i.excluded_from_board, i.flagged, i.created_at, i.last_seen_at,
              (SELECT COUNT(*) FROM attempts a WHERE a.identity_id = i.id) AS exam_attempts,
              (SELECT COUNT(*) FROM attempts a WHERE a.identity_id = i.id AND a.status = 'finished') AS finished_exam_attempts,
@@ -2605,9 +2391,7 @@ async function handleAdminApi(req, res, url) {
         id: row.id,
         nickname: row.nickname,
         displayNickname: displayNickname(row.nickname, row.id),
-        nicknameReviewStatus: row.nickname_review_status,
-        nicknameLocked: Boolean(row.nickname_review_locked),
-        nicknameReviewFailures: Number(row.nickname_review_failures || 0),
+        nicknameLocked: Boolean(row.nickname_locked),
         usedAttempts: Number(row.used_attempts || 0),
         maxAttempts: Number(row.max_attempts || 0),
         excludedFromBoard: Boolean(row.excluded_from_board),
@@ -2657,9 +2441,7 @@ async function handleAdminApi(req, res, url) {
         id: identity.id,
         nickname: identity.nickname,
         displayNickname: displayNickname(identity.nickname, identity.id),
-        nicknameReviewStatus: identity.nickname_review_status,
-        nicknameReviewLocked: Boolean(identity.nickname_review_locked),
-        nicknameReviewFailures: Number(identity.nickname_review_failures || 0),
+        nicknameLocked: Boolean(identity.nickname_locked),
         usedAttempts: identity.used_attempts,
         maxAttempts: identity.max_attempts,
         firstAttemptId: identity.first_attempt_id,
@@ -2679,33 +2461,32 @@ async function handleAdminApi(req, res, url) {
     });
   }
 
-  // ---- 协助改名：管理员直接设置/清空昵称（绕过审核、锁定为管理员设定）----
+  // ---- 协助改名：管理员直接设置、清空昵称 ----
   const adminNickMatch = url.pathname.match(/^\/api\/admin\/identities\/([^/]+)\/nickname$/);
   if (req.method === "POST" && adminNickMatch) {
     const target = db.prepare("SELECT * FROM identities WHERE id = ?").get(adminNickMatch[1]);
     if (!target) return json(res, 404, { error: "身份不存在。" });
     const body = await readJson(req);
     const nickname = sanitizeNickname(body.nickname);
-    if (nickname && nickname.length < 2) return json(res, 400, { error: "昵称至少 2 个字符。" });
+    if (nickname && Array.from(nickname).length < 2) return json(res, 400, { error: "昵称至少 2 个字符。" });
     if (nickname) {
-      db.prepare("UPDATE identities SET nickname = ?, nickname_review_status = 'admin_set', nickname_review_locked = 1, nickname_review_failures = 0, nickname_reviewed_at = ?, last_seen_at = ? WHERE id = ?")
+      db.prepare("UPDATE identities SET nickname = ?, nickname_locked = 1, nickname_set_at = ?, last_seen_at = ? WHERE id = ?")
         .run(nickname, nowIso(), nowIso(), target.id);
     } else {
-      db.prepare("UPDATE identities SET nickname = NULL, nickname_review_status = 'default', nickname_review_locked = 0, nickname_review_failures = 0, nickname_reviewed_at = ? WHERE id = ?")
-        .run(nowIso(), target.id);
+      db.prepare("UPDATE identities SET nickname = NULL, nickname_locked = 0, nickname_set_at = ? WHERE id = ?").run(nowIso(), target.id);
     }
     db.prepare("INSERT INTO audit_logs (id, actor_type, actor_id, action, target_type, target_id, details_json, created_at) VALUES (?, 'admin', ?, 'admin_set_nickname', 'identity', ?, ?, ?)")
-      .run(id("aud"), admin.id, target.id, JSON.stringify({ nickname: nickname || null }), nowIso());
+      .run(id("aud"), admin.id, target.id, JSON.stringify({ nickname: nickname || null, before: target.nickname || null }), nowIso());
     invalidateLeaderboard();
     return json(res, 200, { ok: true, nickname: nickname || null, displayNickname: displayNickname(nickname || null, target.id), csrf });
   }
 
-  // ---- 解锁本轮改名（让用户可再次修改）----
+  // ---- 允许用户再改一次名 ----
   const adminNickUnlockMatch = url.pathname.match(/^\/api\/admin\/identities\/([^/]+)\/nickname\/unlock$/);
   if (req.method === "POST" && adminNickUnlockMatch) {
     const target = db.prepare("SELECT id FROM identities WHERE id = ?").get(adminNickUnlockMatch[1]);
     if (!target) return json(res, 404, { error: "身份不存在。" });
-    db.prepare("UPDATE identities SET nickname_review_locked = 0, nickname_review_failures = 0, nickname_review_status = 'default' WHERE id = ?").run(target.id);
+    db.prepare("UPDATE identities SET nickname_locked = 0 WHERE id = ?").run(target.id);
     db.prepare("INSERT INTO audit_logs (id, actor_type, actor_id, action, target_type, target_id, details_json, created_at) VALUES (?, 'admin', ?, 'admin_unlock_nickname', 'identity', ?, ?, ?)")
       .run(id("aud"), admin.id, target.id, null, nowIso());
     return json(res, 200, { ok: true, csrf });
@@ -2759,8 +2540,8 @@ async function handleAdminApi(req, res, url) {
     const q = String(url.searchParams.get("q") || "").trim().slice(0, 40);
     if (!q) return json(res, 200, { results: [], csrf });
     const like = `%${q}%`;
-    const rows = db.prepare("SELECT id, nickname, used_attempts, max_attempts, excluded_from_board, nickname_review_locked, last_seen_at FROM identities WHERE id LIKE ? OR nickname LIKE ? ORDER BY last_seen_at DESC LIMIT 30").all(like, like);
-    return json(res, 200, { results: rows.map((r) => ({ id: r.id, nickname: r.nickname, usedAttempts: r.used_attempts, maxAttempts: r.max_attempts, excluded: Boolean(r.excluded_from_board), nicknameLocked: Boolean(r.nickname_review_locked), lastSeenAt: r.last_seen_at })), csrf });
+    const rows = db.prepare("SELECT id, nickname, used_attempts, max_attempts, excluded_from_board, nickname_locked, last_seen_at FROM identities WHERE id LIKE ? OR nickname LIKE ? ORDER BY last_seen_at DESC LIMIT 30").all(like, like);
+    return json(res, 200, { results: rows.map((r) => ({ id: r.id, nickname: r.nickname, usedAttempts: r.used_attempts, maxAttempts: r.max_attempts, excluded: Boolean(r.excluded_from_board), nicknameLocked: Boolean(r.nickname_locked), lastSeenAt: r.last_seen_at })), csrf });
   }
 
   if (req.method === "GET" && url.pathname === "/api/admin/export/attempts.csv") {
@@ -2789,7 +2570,7 @@ async function handleAdminApi(req, res, url) {
 
 async function router(req, res) {
   try {
-    // OPS-002：内部健康检查（仅 localhost，供容器 healthcheck 用，不在公开/管理域名暴露）
+    // 内部健康检查：只应答本机，供容器的 healthcheck 用，公开域名、管理域名上都没有
     if (req.method === "GET" && isLoopbackHealthRequest(req)) {
       const _p = req.url.split("?")[0];
       if (_p === "/health/live") return json(res, 200, { status: "live" });
@@ -2827,7 +2608,9 @@ async function router(req, res) {
     }
     const practiceTileMatch = url.pathname.match(/^\/practice-tiles\/([a-z0-9_-]+\.svg)$/i);
     if ((req.method === "GET" || req.method === "HEAD") && practiceTileMatch) {
-      const limited = checkRateLimit(req, "practice_asset", CONFIG.assetRateLimitPerMinute, 60);
+      // 39 small files that never change; somebody who comes in for the first time takes all of them at once,
+      // and several may share one address. The page asks again for those it did not get.
+      const limited = checkRateLimit(req, "practice_asset", 10 * CONFIG.assetRateLimitPerMinute, 60);
       if (!limited.allowed) return text(res, 429, "Too many requests", "text/plain;charset=utf-8", { "Retry-After": String(limited.retryAfterSeconds), "Cache-Control": "no-store" });
       return serveFile(res, path.join(SOURCE_ROOT, "assets", "mahjong-tiles", "tiles", practiceTileMatch[1]), "public, max-age=31536000, immutable", req.method === "HEAD");
     }
@@ -2856,9 +2639,14 @@ async function router(req, res) {
       filePath = path.join(PUBLIC_DIR, adminHost ? "admin.html" : "portal.html");
     } else if (url.pathname === "/admin") {
       filePath = path.join(PUBLIC_DIR, "admin.html");
+    } else if (url.pathname === "/admin/round") {
+      return text(res, 200, lookPage(), "text/html;charset=utf-8", { "Cache-Control": "no-store" });
     } else if (url.pathname === "/practice" || url.pathname === "/practice/") {
       if (adminHost) return text(res, 404, "Not found");
       filePath = path.join(PUBLIC_DIR, "practice.html");
+    } else if (url.pathname === "/arena" || url.pathname === "/arena/") {
+      if (adminHost || !arenaService || !arenaService.enabled()) return text(res, 404, "Not found");
+      filePath = path.join(PUBLIC_DIR, "arena.html");
     } else if (url.pathname === "/exam" || url.pathname === "/exam/" || url.pathname === "/user.html") {
       if (!CONFIG.examEnabled) return text(res, 403, "考试模式暂未开放。", "text/plain;charset=utf-8", { "Cache-Control": "no-store" });
       filePath = path.join(PUBLIC_DIR, "user.html");
@@ -2867,18 +2655,20 @@ async function router(req, res) {
       filePath = path.join(PUBLIC_DIR, safe);
       if (!filePath.startsWith(PUBLIC_DIR)) return text(res, 403, "Forbidden");
     }
+    // However the practice page was asked for. Its tiles, its style sheet and the tile script stay
+    // open: the arena and the admin pages use them too.
+    if (path.basename(filePath) === "practice.html" && !practiceOpen()) return text(res, 403, PRACTICE_CLOSED, "text/plain;charset=utf-8", { "Cache-Control": "no-store" });
     // Establish the soft identity on the top-level user document load, so the cookie is
-    // reliably persisted (via navigation, not XHR) before any protected request. This is
-    // the primary fix for first-visit "会话已失效". See REMEDIATION_PLAN.md §1.3 (F1).
+    // reliably persisted (via navigation, not XHR) before any protected request. Otherwise the
+    // first visit can fail with “会话已失效”.
     let extraHeaders = {};
-    const identityPages = new Set(["portal.html", "practice.html", "user.html"]);
-    if (req.method === "GET" && !adminHost && identityPages.has(path.basename(filePath)) && !getIdentity(req)) {
+    const identityPages = new Set(["portal.html", "practice.html", "arena.html", "user.html"]);
+    if (req.method === "GET" && !adminHost && identityPages.has(path.basename(filePath)) && !getIdentity(req) && !provisionalIdentity(req)) {
       const identityCreateLimit = checkRateLimit(req, "identity_create", CONFIG.identityCreateRateLimitPerHour, 60 * 60);
       if (!identityCreateLimit.allowed) {
         return json(res, 429, { error: "身份创建请求过于频繁，请稍后再试。", retryAfterSeconds: identityCreateLimit.retryAfterSeconds }, { "Retry-After": String(identityCreateLimit.retryAfterSeconds) });
       }
-      mintIdentity(req, res);
-      if (res.__identityCookie) extraHeaders = { "Set-Cookie": res.__identityCookie };
+      extraHeaders = { "Set-Cookie": issueVisit(res) };
     }
     return serveFile(res, filePath, staticCacheFor(filePath), req.method === "HEAD", extraHeaders);
   } catch (err) {
@@ -2889,10 +2679,20 @@ async function router(req, res) {
 }
 
 initSchema();
+// The practice module as a whole can be closed and opened again in the admin pages. Closed, it looks
+// like the exam module does while that is closed; rounds nobody has finished stay as they are.
+const settings = createSettings({ db, nowIso, id });
+const PRACTICE_CLOSED = "牌效率练习暂未开放。";
+const practiceOpen = () => settings.get("practice_open", true);
 importQuestionBank();
 seedAdmin();
 webauthnService = createWebauthn({ db, config: CONFIG, id, sha, hmac, nowIso, nowMs });
 practiceService = createPracticeService({
+  denyIfClosed(res) {
+    if (practiceOpen()) return false;
+    json(res, 403, { code: "PRACTICE_DISABLED", error: PRACTICE_CLOSED });
+    return true;
+  },
   db,
   sourceRoot: SOURCE_ROOT,
   id,
@@ -2905,14 +2705,15 @@ practiceService = createPracticeService({
   checkRateLimit,
   captureServerFingerprint,
   displayNickname,
-  resetNicknameReview,
   deviceHash,
 });
 practiceService.init();
+arenaService = createArenaService({ db, sourceRoot: SOURCE_ROOT, id, nowIso, json, readJson, requireIdentity, checkRateLimit, clientIp, hmac, personIdentityIds, captureServerFingerprint, nicknames: true, nameFor: displayNickname });
+arenaService.init();
 markClusterRebuildDirty();
 processClusterRebuildJob();
 
-// OPS-003: every process elects itself for background work via a heartbeat lock so two
+// Every process elects itself for background work via a heartbeat lock so two
 // overlapping revisions never run duplicate singleton jobs. Failing open keeps a lone
 // instance's jobs running even if the lock store errors.
 const INSTANCE_ID = `inst_${crypto.randomBytes(6).toString("hex")}`;
@@ -2930,7 +2731,7 @@ const server = http.createServer((req, res) => {
   req.id = newRequestId();
   const startNs = process.hrtime.bigint();
   res.setHeader("X-Request-Id", req.id);
-  // OPS-005: one structured, redacted access line per request, emitted after it completes.
+  // One structured, redacted access line per request, emitted after it completes.
   res.on("finish", () => {
     try {
       const ms = Number(process.hrtime.bigint() - startNs) / 1e6;
@@ -2946,13 +2747,13 @@ const server = http.createServer((req, res) => {
   });
   router(req, res);
 });
-// OPS-002：HTTP 超时，防止慢速/挂起连接长期占用事件循环与连接
+// HTTP 超时，防止慢速、挂起的连接长期占用事件循环
 server.requestTimeout = 30000;
 server.headersTimeout = 25000;
 server.keepAliveTimeout = 65000;
 
 server.listen(PORT, HOST, () => {
-  console.log(`Adaptive test app listening on ${HOST}:${PORT}`);
+  console.log(`Riichi platform listening on ${HOST}:${PORT}`);
   if (!IS_PROD) {
     console.log("Dev mode: codeless identity auto-mints on first visit.");
     console.log("Dev admin: admin / DevOnly-ChangeMe!");
@@ -2962,8 +2763,7 @@ server.listen(PORT, HOST, () => {
 // ---------------------------------------------------------------------------
 // Background sweeper — server-side enforcement of the per-question 70s timeout
 // and the dynamic abandonment deadline (= last activity + remaining*70s). Without
-// this, an attempt whose client stops calling stays 'active' forever (the
-// "4am still active at 6pm" bug). See REMEDIATION_PLAN.md §2.
+// this, an attempt whose client stops calling would stay 'active' forever.
 // ---------------------------------------------------------------------------
 
 function computeLastActivityMs(attempt) {
@@ -3010,11 +2810,12 @@ function sweepActiveAttempts() {
 }
 
 sweepActiveAttempts(); // collect existing zombie sessions on startup
-// OPS-003: DB-mutating singleton jobs run only on the elected leader (safe under deploy
+// DB-mutating singleton jobs run only on the elected leader (safe under deploy
 // overlap); rate-limit pruning stays per-process because each instance owns its own
 // in-memory limiter.
 setInterval(() => { if (isBackgroundLeader()) sweepActiveAttempts(); }, CONFIG.sweepIntervalSeconds * 1000);
-setInterval(pruneRateLimitBuckets, 60 * 1000);    // SEC-003：定期清理过期限流桶
-setInterval(() => { if (isBackgroundLeader()) processClusterRebuildJob(); }, 30 * 1000); // PERF-001：合并执行后台聚类重建
-setInterval(pruneRumEvents, 6 * 60 * 60 * 1000);  // OPS-005：定期清理过期 RUM 遥测
+setInterval(pruneRateLimitBuckets, 60 * 1000);    // 定期清理过期限流桶
+setInterval(() => { if (isBackgroundLeader()) processClusterRebuildJob(); }, 30 * 1000); // 合并执行后台聚类重建
+setInterval(() => { if (isBackgroundLeader()) arenaService.sweep(); }, 60 * 1000); // 读牌擂台：太久没有作答的一轮判负
+setInterval(pruneRumEvents, 6 * 60 * 60 * 1000);  // 定期清理过期的遥测记录
 setInterval(() => webauthnService.pruneChallenges(), 5 * 60 * 1000); // 清理过期 WebAuthn 挑战

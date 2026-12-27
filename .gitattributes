@@ -7,6 +7,7 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.svg text eol=lf
+*.sql text eol=lf
 assets/mahjong-tiles/**/*.svg -whitespace
 *.png binary
 *.jpg binary

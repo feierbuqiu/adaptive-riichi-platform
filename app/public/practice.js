@@ -34,7 +34,7 @@
     }));
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error(data.error || "请求失败");
+      const error = new Error(data.code === "PRACTICE_DISABLED" ? "牌效率练习暂未开放。已提交的记录会保留，重新开放后可继续。" : data.error || "请求失败");
       error.status = response.status;
       throw error;
     }
@@ -219,7 +219,7 @@
     boardRows(els.accuracyBoard, ranking.accuracyTop, "accuracy");
   }
 
-  // 去外文：把题库里可能出现的日文术语换成中文；若仍含日文假名则不展示（杜绝外文）。
+  // 把题库里可能出现的日文术语换成中文；若仍含日文假名则不展示。
   var JP_TERMS = [["アガリトップ", "和出即一位"], ["ダブルリーチ", "双立直"], ["ダブリーチ", "双立直"], ["リーチ", "立直"], ["メンゼンツモ", "门前清自摸"], ["ツモ切り", "摸切"], ["ツモ", "自摸"], ["ドラ表示牌", "宝牌指示牌"], ["裏ドラ", "里宝牌"], ["赤ドラ", "赤宝牌"], ["ドラ", "宝牌"], ["テンパイ", "听牌"], ["ノーテン", "未听牌"], ["イーシャンテン", "一向听"], ["シャンテン", "向听"], ["メンゼン", "门清"], ["フリテン", "振听"], ["ダマテン", "默听"], ["ダマ", "默听"], ["トップ目", "首位"], ["トップ", "首位"], ["ラス目", "末位"], ["ラス", "末位"], ["アガリ", "和了"], ["巡目", "巡"], ["本場", "本场"], ["東家", "东家"], ["南家", "南家"], ["西家", "西家"], ["北家", "北家"]];
   function localizeScene(value) {
     var s = String(value == null ? "" : value);
@@ -314,7 +314,7 @@
     els.sequenceTitle.textContent = "本轮第 " + question.sequence + " / " + question.totalQuestions + " 题";
     els.sourceNumber.hidden = true; els.feedback.hidden = true; els.next.hidden = true; els.submit.hidden = false;
     els.riichi.className = "decl-btn riichi-btn"; els.kan.className = "decl-btn kan-btn";
-    els.riichi.disabled = false; els.kan.disabled = false;   // 修复：提交反馈后被禁用，下一题必须重新启用，否则立直/暗杠点不动
+    els.riichi.disabled = false; els.kan.disabled = false;   // 提交以后这两个按钮是停用的，下一题要重新启用
     renderSituation(render.scene); renderDora(render.doraIndicators);
     const concealed = PracticeTiles.parse(render.hand), draw = PracticeTiles.parse(render.draw);
     els.set.innerHTML = concealed.map((code, index) => '<button class="seltile" data-index="' + index + '" type="button" aria-label="' + esc(code) + '">' + rawTile(code) + "</button>").join("");
@@ -407,8 +407,7 @@
     if (payload.status === "question") return renderQuestion(payload.question);
     if (payload.status === "feedback") return applyFeedback(payload);
     if (payload.status === "round_complete") return renderComplete(payload);
-    const bankName = payload.stats && payload.stats.bankName ? payload.stats.bankName : "练习题库";
-    els.introTitle.textContent = payload.lastRoundNumber ? "开始下一轮 " + bankName : "开始 " + bankName + " 首轮练习";
+    els.introTitle.textContent = payload.lastRoundNumber ? "开始下一轮" : "开始第一轮";
     els.start.textContent = payload.lastRoundNumber ? "开始第 " + (payload.lastRoundNumber + 1) + " 轮" : "开始练习";
     show("introView");
   }
@@ -424,8 +423,12 @@
     state.sessionId = result.sessionId;
   }
 
+  function lockSelection(locked) {
+    tileButtons().forEach((button) => { button.disabled = locked; });
+    els.kan.disabled = els.riichi.disabled = locked;
+  }
   els.handWrap.addEventListener("click", function (event) {
-    if (state.feedback) return;
+    if (state.feedback || state.submitting) return;
     const button = event.target.closest(".seltile");
     if (!button) return;
     const index = Number(button.dataset.index), code = state.allTiles[index];
@@ -439,7 +442,7 @@
   });
 
   els.riichi.addEventListener("click", function () {
-    if (state.feedback) return;
+    if (state.feedback || state.submitting) return;
     markInteraction("riichi");
     state.kan = false; state.kanKind = null; els.kan.classList.remove("is-on");
     state.riichi = !state.riichi; els.riichi.classList.toggle("is-on", state.riichi);
@@ -448,7 +451,7 @@
   });
 
   els.kan.addEventListener("click", function () {
-    if (state.feedback) return;
+    if (state.feedback || state.submitting) return;
     markInteraction("ankan");
     state.kan = !state.kan; state.selectedIndex = -1; state.riichi = false; els.riichi.classList.remove("is-on");
     const kinds = ankanKinds(); state.kanKind = state.kan && kinds.length === 1 ? kinds[0] : null;
@@ -457,7 +460,7 @@
 
   els.submit.addEventListener("click", async function () {
     if (els.submit.disabled || state.submitting || state.feedback) return;
-    state.submitting = true; els.submit.disabled = true; markInteraction("submit"); setMessage("正在提交…");
+    state.submitting = true; els.submit.disabled = true; lockSelection(true); markInteraction("submit"); setMessage("正在提交…");
     try {
       const payload = await api("/api/practice/assignments/" + state.question.assignmentId + "/answer", {
         method: "POST",
@@ -465,7 +468,7 @@
       });
       setMessage(""); applyFeedback(payload);
     } catch (error) {
-      state.submitting = false; updateSelection(); setMessage(error.message, true);
+      state.submitting = false; lockSelection(false); updateSelection(); setMessage(error.message, true);
     }
   });
 
@@ -479,6 +482,7 @@
   });
 
   async function startRound() {
+    $("#nextRoundMessage").textContent = "";
     els.start.disabled = true; els.nextRound.disabled = true; els.introMessage.textContent = "正在生成随机题序…";
     try {
       const payload = await api("/api/practice/start", { method: "POST", body: {} });
@@ -487,6 +491,7 @@
       await handlePayload(payload);
     } catch (error) {
       els.start.disabled = false; els.nextRound.disabled = false; els.introMessage.textContent = error.message; els.introMessage.classList.add("is-error");
+      $("#nextRoundMessage").textContent = error.message;
     }
   }
   els.start.addEventListener("click", startRound);
@@ -494,7 +499,9 @@
 
   els.refreshBoard.addEventListener("click", async function () {
     els.refreshBoard.disabled = true;
+    $("#boardMessage").textContent = "";
     try { const ranking = await api("/api/practice/leaderboard?top=20", { method: "GET" }); renderRanking(ranking); if (state.payload && state.payload.stats) renderStats(state.payload.stats, ranking); }
+    catch (error) { $("#boardMessage").textContent = error.message; }
     finally { els.refreshBoard.disabled = false; }
   });
 

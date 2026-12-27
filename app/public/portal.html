@@ -4,32 +4,44 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>立直麻将训练与测评</title>
-    <link rel="stylesheet" href="/styles.css?v=20260619-practice-v4" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7faf8" />
+    <meta name="darkreader-lock" />
+    <script src="/theme.js?v=8a313359"></script>
+    <link rel="stylesheet" href="/styles.css?v=8a313359" />
   </head>
   <body class="user-app portal-app">
     <main class="shell">
+      <div class="theme-row"><span data-theme-pick></span></div>
       <section class="hero portal-hero">
         <p class="eyebrow">Riichi Training & Assessment</p>
         <h1>立直麻将训练与测评</h1>
-        <p class="hero-sub">当前开放练习模式。考试模式可由管理员在题目编排完成后开放。</p>
+        <p class="hero-sub">两样本事，分开来练。读牌，看的是别家：上擂台和机器队比。牌效率，理的是自己的牌：做练习，一题一题练切牌。</p>
         <div class="badge-row">
-          <span class="badge">无需实名</span>
-          <span class="badge">不限时练习</span>
-          <span class="badge">即时判定</span>
+          <span class="badge">读牌</span>
+          <span class="badge">牌效率</span>
+          <span class="badge">当场知道对错</span>
+          <span class="badge">有排行榜</span>
         </div>
       </section>
 
       <section class="mode-grid" aria-label="模式选择">
-        <article class="mode-card mode-card-active">
-          <p class="eyebrow">Practice</p>
-          <h2>练习模式</h2>
-          <p>直接点击牌面作答。首轮只出现非争议题，不能回退或修改已经提交的答案。</p>
-          <a class="primary-btn big-btn mode-link" href="/practice">进入练习</a>
+        <article class="mode-card mode-card-lead" id="arenaCard">
+          <p class="eyebrow">读牌 · 看别家</p>
+          <h2>读牌擂台</h2>
+          <p id="arenaStatus">他听什么、手里有什么、放铳给他要付多少？同一道题，您和机器队各答各的，一轮分胜负。六种玩法。现在装的是示例题：AI 对打出来的，对手不代表正式机器队的水平。</p>
+          <a class="primary-btn big-btn mode-link" id="arenaLink" href="/arena">上擂台</a>
+        </article>
+        <article class="mode-card mode-card-locked" id="practiceCard">
+          <p class="eyebrow">牌效率 · 理自己的牌</p>
+          <h2>牌效率练习</h2>
+          <p id="practiceStatus">先选牌，需要时可以选择立直或暗杠。确认提交后就能看对错，答案不能再改。第一轮只出没有争议的题。</p>
+          <a class="ghost-btn big-btn mode-link is-disabled" id="practiceLink" aria-disabled="true">正在读取…</a>
         </article>
         <article class="mode-card mode-card-locked" id="examCard">
-          <p class="eyebrow">Assessment</p>
-          <h2>自适应考试</h2>
-          <p id="examStatus">题目仍在编排，暂未开放。</p>
+          <p class="eyebrow">牌效率 · 理自己的牌</p>
+          <h2>牌效率考试</h2>
+          <p id="examStatus">照您的水平一题一题往上出，最后给一个能力分。题目还在编排，暂未开放。</p>
           <a class="ghost-btn big-btn mode-link is-disabled" id="examLink" aria-disabled="true">暂未开放</a>
         </article>
       </section>
@@ -37,26 +49,44 @@
       <section class="panel portal-profile">
         <div class="panel-head">
           <div>
-            <p class="eyebrow">练习身份</p>
+            <p class="eyebrow">您的昵称</p>
             <h2 id="displayNickname">正在载入…</h2>
           </div>
-          <span class="badge" id="nicknameState">匿名身份</span>
+          <span class="badge" id="nicknameState">载入中</span>
         </div>
-        <p class="muted-line">可设置一个昵称用于上榜（2–16 字，请勿填写真实姓名等个人信息）。本轮设置后通常不可再改，完成一轮练习后可再次更换。</p>
+        <p class="muted-line" id="nicknameNote">昵称显示在排行榜上。2 到 16 个字，只能设一次。</p>
         <div class="nickname-row" id="nicknameRow">
-          <input id="nicknameInput" maxlength="16" placeholder="设置昵称（可选）" autocomplete="off" />
-          <button id="nicknameSaveBtn" class="primary-btn" type="button">保存昵称</button>
+          <input id="nicknameInput" placeholder="起一个昵称" aria-label="昵称" aria-describedby="nicknameNote nicknameMsg" autocomplete="off" />
+          <button id="nicknameSaveBtn" class="primary-btn" type="button" disabled>保存昵称</button>
         </div>
-        <p id="nicknameMsg" class="message"></p>
+        <p id="nicknameMsg" class="message" role="status"></p>
       </section>
 
-      <section class="panel privacy-panel">
-        <h3>数据与身份说明</h3>
-        <p>系统不要求实名，也不收集真实姓名。为维持匿名身份、减少重复记录并进行数据质量清洗，会记录必要的设备、浏览器、网络摘要和作答时间信息。</p>
-      </section>
+      <div class="front-foot">
+        <section class="panel privacy-panel" id="data" aria-labelledby="dataTitle">
+          <h3 id="dataTitle">数据说明</h3>
+          <dl>
+            <dt>Cookie</dt>
+            <dd>昵称、进度和积分保存在服务器上。本站用有效期一年的 Cookie 认出您。清掉它或换浏览器后，原有进度就接不上了。</dd>
+            <dt>对局记录</dt>
+            <dd>本站记录每题的选择、对错和用时，供计分、复盘和改进题目。站长能查看进行中的对局和逐题记录。牌效率练习第一轮的作答还会纳入题目研究。</dd>
+            <dt>排行榜</dt>
+            <dd>上榜后，其他玩家能看到您的昵称和成绩。为了让排名公平，本站会参考网络地址段、浏览器、屏幕和图形设备等信息，判断哪些记录属于同一位玩家。这会影响成绩在榜上的显示。如有疑问，请联系本站的管理员。</dd>
+          </dl>
+        </section>
+        <section class="panel source-panel">
+          <h3>开源和反馈</h3>
+          <p>这个网站的程序是开源的。程序有问题、有建议，都可以到 GitHub 提一个 Issue。</p>
+          <p id="tiles" class="site-foot">牌图来自 <a href="https://github.com/WarL0ckNet/tile-art" target="_blank" rel="noopener noreferrer">WarL0ckNet / tile-art</a>，底图由 <a href="https://martinpersson.org/" target="_blank" rel="noopener noreferrer">Martin Persson</a> 绘制。本项目于 2026 年 6 月为 42 张图添加等比缩放设置，12 月另做了一张改色牌背。<a href="/tile-license.txt" target="_blank" rel="noopener">牌图许可全文（GPL-3.0）</a></p>
+          <div class="source-links">
+            <a class="primary-btn" href="https://github.com/feierbuqiu/adaptive-riichi-platform/issues" target="_blank" rel="noopener">提问题、提建议</a>
+            <a class="ghost-btn" href="https://github.com/feierbuqiu/adaptive-riichi-platform" target="_blank" rel="noopener">看源代码</a>
+          </div>
+        </section>
+      </div>
     </main>
-    <script src="/portal.js?v=20260619-practice-v4"></script>
-    <script src="/fp.js?v=20260617-security-a"></script>
-    <script src="/rum.js?v=20260621-rum-v1" defer></script>
+    <script src="/portal.js?v=8a313359"></script>
+    <script src="/fp.js?v=8a313359"></script>
+    <script src="/rum.js?v=8a313359" defer></script>
   </body>
 </html>

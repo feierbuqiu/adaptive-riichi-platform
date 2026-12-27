@@ -1,6 +1,6 @@
-// HTTP response, cookie, and body helpers (ENG-002 extraction from server.js).
+// HTTP response, cookie, and body helpers.
 //
-// errorBody is the unified ENG-005 error envelope: { error, code, requestId }. Fields are
+// errorBody is the one error envelope: { error, code, requestId }. Fields are
 // additive, so endpoints that adopt it stay backward compatible with clients that only
 // read `error`.
 
@@ -12,7 +12,7 @@ function parseCookies(header) {
   for (const part of header.split(";")) {
     const idx = part.indexOf("=");
     if (idx === -1) continue;
-    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    try { out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim()); } catch { /* a stray % in somebody else's cookie */ }
   }
   return out;
 }
@@ -55,12 +55,12 @@ function text(res, status, body, contentType = "text/plain;charset=utf-8", heade
   res.end(body);
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = 64 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 64 * 1024) throw new Error("payload too large");
+    if (size > maxBytes) throw new Error("payload too large");
     chunks.push(chunk);
   }
   if (!chunks.length) return {};

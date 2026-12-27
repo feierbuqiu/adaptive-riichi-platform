@@ -185,19 +185,19 @@ function csvText(rows, headers) {
 function createPracticeService(options) {
   const {
     db, sourceRoot, id, nowIso, nowMs, json, text, readJson, requireIdentity,
-    checkRateLimit, captureServerFingerprint, displayNickname, resetNicknameReview,
-    deviceHash, practiceBankRoot,
+    checkRateLimit, captureServerFingerprint, displayNickname,
+    deviceHash, practiceBankRoot, denyIfClosed = () => false,
   } = options;
   let currentBank = null;
   let cohortPool = Object.freeze([]);
 
   function initSchema() {
-    // ENG-003: practice schema is created and recorded by migrations/002_practice.sql.
+    // The practice schema is created and recorded by migrations/002_practice.sql.
     // Every statement is idempotent, so this is a safe no-op (only records the baseline)
-    // on the existing production database.
+    // on a database that already has the tables.
     runMigrations(db, { dir: MIGRATIONS_DIR, ids: ["002_practice.sql"] });
     // Idempotent legacy column backfill for databases created before the migration
-    // baseline. No-op on fresh databases and on current production.
+    // baseline. No-op on fresh databases.
     const responseColumns = new Set(db.prepare("PRAGMA table_info(practice_responses)").all().map((column) => column.name));
     if (!responseColumns.has("server_ready_to_submit_ms")) db.exec("ALTER TABLE practice_responses ADD COLUMN server_ready_to_submit_ms INTEGER");
     if (!responseColumns.has("client_elapsed_time_ms")) db.exec("ALTER TABLE practice_responses ADD COLUMN client_elapsed_time_ms INTEGER NOT NULL DEFAULT 0");
@@ -226,6 +226,9 @@ function createPracticeService(options) {
       throw new Error(`practice bank expected ${bankConfig.expectedUsableQuestions} usable questions, got ${usable.length}`);
     }
     const ids = new Set(usable.map((record) => Number(record.id)));
+    if (ids.size !== usable.length || ![...ids].every((number) => Number.isInteger(number) && number > 0)) throw new Error("practice bank: every usable question needs a positive whole number of its own as id");
+    const odd = usable.find((record) => !["discard", "riichi", "kan"].includes(record.answer.answer_action));
+    if (odd) throw new Error(`practice bank: question ${odd.id} has an unknown answer_action`);
     const missingCohort = cohortPool.filter((number) => !ids.has(number));
     if (missingCohort.length) throw new Error(`practice cohort contains unavailable questions: ${missingCohort.join(",")}`);
 
@@ -515,7 +518,6 @@ function createPracticeService(options) {
         (id, identity_id, bank_id, bank_version, round_number, status, analysis_eligible, total_questions, order_json, started_at)
       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
     `).run(roundId, identity.id, currentBank.id, currentBank.version, roundNumber, roundNumber === 1 ? 1 : 0, order.length, JSON.stringify(order), nowIso());
-    if (roundNumber > 1) resetNicknameReview(identity.id, roundNumber);
     try { captureServerFingerprint(req, identity.id, null); } catch (error) { console.error("[practice] fingerprint failed", error.message); }
     return getCurrent(identity.id);
   }
@@ -745,6 +747,8 @@ function createPracticeService(options) {
 
   async function handleUserApi(req, res, url) {
     if (!url.pathname.startsWith("/api/practice")) return false;
+    // The owner may also close practice while we are waiting for a request body.
+    if (denyIfClosed(res)) return true;
     if (limited(req, res, "practice", 240)) return true;
     const identity = requirePracticeIdentity(req, res);
     if (!identity) return true;
@@ -772,6 +776,7 @@ function createPracticeService(options) {
 
     if (req.method === "POST" && url.pathname === "/api/practice/session") {
       const body = await readJson(req);
+      if (denyIfClosed(res)) return true;
       const round = activeRound(identity.id);
       const sessionId = id("pses");
       let fingerprintId = null;
@@ -787,6 +792,7 @@ function createPracticeService(options) {
     const sessionPing = url.pathname.match(/^\/api\/practice\/session\/([^/]+)\/ping$/);
     if (req.method === "POST" && sessionPing) {
       const body = await readJson(req);
+      if (denyIfClosed(res)) return true;
       const result = db.prepare(`
         UPDATE practice_sessions SET last_seen_at = ?, client_json = ? WHERE id = ? AND identity_id = ?
       `).run(nowIso(), JSON.stringify(body).slice(0, 5000), sessionPing[1], identity.id);
@@ -802,6 +808,7 @@ function createPracticeService(options) {
       `).get(readyMatch[1], identity.id);
       if (!assignment) return json(res, 404, { error: "当前题目不存在。", csrf: identity.csrf_token });
       const body = await readJson(req);
+      if (denyIfClosed(res)) return true;
       const timing = timingPayload(body.timing || body);
       const readyAt = assignment.ready_at || timing.readyAt || nowIso();
       const shownAt = assignment.first_shown_at || timing.firstShownAt || readyAt;
@@ -819,6 +826,7 @@ function createPracticeService(options) {
       `).get(activityMatch[1], identity.id);
       if (!assignment) return json(res, 404, { error: "当前题目不存在。", csrf: identity.csrf_token });
       const body = await readJson(req);
+      if (denyIfClosed(res)) return true;
       upsertActivity(assignment, identity, body);
       return json(res, 200, { ok: true, csrf: identity.csrf_token });
     }
@@ -835,6 +843,7 @@ function createPracticeService(options) {
       const round = db.prepare("SELECT * FROM practice_rounds WHERE id=?").get(assignment.round_id);
       if (existing) return json(res, 200, { ...feedbackPayload(identity.id, round, assignment), csrf: identity.csrf_token });
       const body = await readJson(req);
+      if (denyIfClosed(res)) return true;
       const question = questionRow(round, assignment);
       const render = JSON.parse(question.render_json);
       let selected;

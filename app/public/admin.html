@@ -4,8 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>管理员后台</title>
-    <link rel="stylesheet" href="/styles.css?v=20260619-admin-v2" />
-    <link rel="stylesheet" href="/practice.css?v=20260619-admin-v2" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7faf8" />
+    <meta name="darkreader-lock" />
+    <script src="/theme.js?v=8a313359"></script>
+    <link rel="stylesheet" href="/styles.css?v=8a313359" />
+    <link rel="stylesheet" href="/practice.css?v=8a313359" />
+    <link rel="stylesheet" href="/admin/desk.css?v=8a313359" />
   </head>
   <body class="admin-app">
     <main class="admin-shell">
@@ -37,7 +42,7 @@
         <header class="topline">
           <div>
             <p class="eyebrow">Dashboard</p>
-            <h1>测试管理后台</h1>
+            <h1>管理后台</h1>
           </div>
           <div class="action-row inline-actions">
             <button id="adminLogoutBtn" class="ghost-btn" type="button">退出</button>
@@ -45,9 +50,10 @@
         </header>
 
         <nav class="admin-tabs" id="adminTabs">
+          <button class="admin-tab" data-tab="arena" type="button">读牌擂台</button>
           <button class="admin-tab is-active" data-tab="overview" type="button">总览</button>
-          <button class="admin-tab" data-tab="practice" type="button">练习管理</button>
-          <button class="admin-tab" data-tab="exam" type="button">自适应考试</button>
+          <button class="admin-tab" data-tab="practice" type="button">牌效率练习</button>
+          <button class="admin-tab" data-tab="exam" type="button">牌效率考试</button>
           <button class="admin-tab" data-tab="identities" type="button">用户管理</button>
           <button class="admin-tab" data-tab="anticheat" type="button">反作弊</button>
           <button class="admin-tab" data-tab="security" type="button">安全</button>
@@ -56,12 +62,12 @@
         <!-- 总览 -->
         <section class="admin-pane is-active" data-pane="overview">
           <div class="panel admin-panel">
-            <div class="panel-head"><h2>自适应考试 · 概览</h2></div>
+            <div class="panel-head"><h2>牌效率考试 · 概览</h2></div>
             <div id="dashboardCards" class="stat-grid"></div>
           </div>
           <div class="panel admin-panel">
             <div class="panel-head">
-              <h2>练习系统 · 概览</h2>
+              <h2>牌效率练习 · 概览</h2>
               <div class="action-row inline-actions">
                 <a class="ghost-link" href="/api/admin/practice/cohort.csv">首20题研究数据</a>
                 <a class="ghost-link" href="/api/admin/practice/responses.csv">全部练习数据</a>
@@ -71,8 +77,23 @@
           </div>
         </section>
 
+        <!-- 读牌擂台：里面的都由 admin/arena.js 画 -->
+        <section class="admin-pane" data-pane="arena"><div id="arenaDesk" class="desk"></div></section>
+
         <!-- 练习管理 -->
         <section class="admin-pane" data-pane="practice">
+          <div class="panel admin-panel">
+            <div class="panel-head">
+              <div>
+                <h2>对外开放</h2>
+                <p class="muted-line" id="practiceOpenNote">正在读取…</p>
+              </div>
+              <div class="action-row inline-actions">
+                <span class="badge" id="practiceOpenState" hidden></span>
+                <button id="practiceOpenBtn" class="ghost-btn" type="button" hidden></button>
+              </div>
+            </div>
+          </div>
           <div class="panel admin-panel">
             <div class="panel-head">
               <div>
@@ -135,7 +156,7 @@
               <h2>考试题库浏览</h2>
               <button id="loadExamQBtn" class="ghost-btn" type="button">加载题库</button>
             </div>
-            <p class="muted-line">考试题可启用/停用。考试模式开放后此处即为题目编排核对入口。</p>
+            <p class="muted-line">考试题可在这里启用或停用，开放考试后也在这里核对题目编排。</p>
             <div class="browser-layout">
               <div id="examQList" class="q-list"></div>
               <div id="examQDetail" class="q-detail detail-box"></div>
@@ -149,7 +170,7 @@
             <div class="panel-head">
               <div>
                 <h2>用户列表</h2>
-                <p class="muted-line">默认列出最近活跃用户，不再需要预先输入身份 ID。</p>
+                <p class="muted-line">默认按最近活跃排序显示，也可以按昵称或身份 ID 搜索。</p>
               </div>
               <div class="action-row inline-actions admin-filter-row">
                 <input id="identitySearch" class="admin-input" placeholder="搜索昵称或身份 ID（可留空）" />
@@ -226,7 +247,9 @@
       </div>
     </div>
 
-    <script src="/practice-tiles.js?v=20260619-admin-v2"></script>
-    <script src="/admin.js?v=20260621-passkey-v2"></script>
+    <script src="/practice-tiles.js?v=8a313359"></script>
+    <script src="/admin.js?v=8a313359"></script>
+    <script src="/admin/table.js?v=8a313359"></script>
+    <script src="/admin/arena.js?v=8a313359"></script>
   </body>
 </html>

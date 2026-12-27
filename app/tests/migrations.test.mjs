@@ -49,7 +49,7 @@ test("re-applying migrations is idempotent and changes nothing", () => {
 test("baseline against an existing table preserves data and only records the ledger", () => {
   const { db, dir } = freshDb();
   try {
-    // Simulate the existing production database: the table already exists with data
+    // A database from before the migration baseline: the table already exists with data
     // before the migration baseline is ever recorded.
     db.exec(`CREATE TABLE audit_logs (
       id TEXT PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL,

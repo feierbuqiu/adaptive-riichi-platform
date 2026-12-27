@@ -45,6 +45,21 @@ test("bank config requires a bounded unique cohort", () => {
   assert.throws(() => normalizeBankConfig({ ...config, cohortPool: [1, 1] }), /unique positive/);
 });
 
+test("a bank with a number used twice, or an action nobody can take, is refused", () => {
+  const bankRoot = fs.mkdtempSync(path.join(os.tmpdir(), "practice-faults-")), db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE identities (id TEXT PRIMARY KEY, nickname TEXT, excluded_from_board INTEGER NOT NULL DEFAULT 0)");
+  const start = (change) => {
+    const records = [1, 2].map((id) => ({ id, annotation: { scene: {}, dora_indicators: "1z", hand: "4789m2555p34567s", draw: "5m", melds: [] }, answer: { answer_action: "discard", answer_tile: "2p", public_practice_eligible: true, is_disputed: false } }));
+    change(records);
+    fs.writeFileSync(path.join(bankRoot, "bank.config.json"), JSON.stringify({ id: "faults", displayName: "Faults", sourceFile: "q.jsonl", expectedUsableQuestions: 2, cohortPool: [1] }));
+    fs.writeFileSync(path.join(bankRoot, "q.jsonl"), records.map((record) => JSON.stringify(record)).join("\n"));
+    return createPracticeService({ db, sourceRoot: bankRoot, practiceBankRoot: bankRoot, id: (prefix) => prefix, nowIso: () => "2026-06-19T00:00:00.000Z", nowMs: () => 0 }).init();
+  };
+  assert.equal(start(() => {}).questionCount, 2);
+  assert.throws(() => start((records) => { records[1].id = 1; }), /of its own as id/);
+  assert.throws(() => start((records) => { records[1].answer.answer_action = "chi"; }), /question 2 has an unknown answer_action/);
+});
+
 test("shuffle returns a permutation without mutating input", () => {
   const input = [1, 2, 3, 4, 5];
   const output = shuffle(input, () => 0);
@@ -91,7 +106,7 @@ test("configured bank imports its eligible questions and hidden cohort", () => {
     nowMs: () => Date.now(),
     json: () => {}, text: () => {}, readJson: async () => ({}), requireIdentity: () => null,
     checkRateLimit: () => ({ allowed: true }), captureServerFingerprint: () => null,
-    displayNickname: (_nickname, identityId) => identityId || "test", resetNicknameReview: () => {}, deviceHash: () => "test",
+    displayNickname: (_nickname, identityId) => identityId || "test", deviceHash: () => "test",
   });
   const bank = service.init();
   assert.equal(bank.questionCount, records.length);

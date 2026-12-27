@@ -1,4 +1,4 @@
-// OPS-003: cooperative single-leader election for background jobs.
+// Cooperative single-leader election for background jobs.
 //
 // When two application revisions overlap during a zero-downtime deploy, only one of them
 // should run singleton background jobs (the attempt sweeper, the cluster rebuild). A holder

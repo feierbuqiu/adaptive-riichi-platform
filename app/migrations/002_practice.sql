@@ -1,6 +1,6 @@
 -- 002_practice.sql — canonical practice-domain schema. Owned by src/practice.js.
 -- Every statement is idempotent (IF NOT EXISTS) so applying this baseline to an
--- existing production database is a safe no-op that only records the migration.
+-- existing database is a safe no-op that only records the migration.
 -- Already-applied migrations are immutable; add a new numbered migration to change it.
 
 CREATE TABLE IF NOT EXISTS practice_banks (

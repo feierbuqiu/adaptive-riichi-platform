@@ -119,6 +119,9 @@ function clusterCandidatePairs(signals, forceMergePairKeys = [], maxPairs = 1000
 
   for (const members of buckets.values()) {
     const ids = [...new Set(members)].sort();
+    // A signal shared by this many identities (a crawler, a campus network) says nothing about
+    // any pair of them, and pairing them all up would use up the budget and stop the whole job.
+    if (ids.length > 200) continue;
     for (let i = 0; i < ids.length; i += 1) {
       for (let j = i + 1; j < ids.length; j += 1) {
         if (!addPair(ids[i], ids[j])) return { pairs: [], count: pairKeys.size, truncated: true };

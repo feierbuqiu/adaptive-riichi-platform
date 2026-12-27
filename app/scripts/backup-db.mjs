@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 
-const source = process.env.DB_PATH || "/var/lib/adaptive-test/app.sqlite";
+const source = process.env.DB_PATH || "/var/lib/riichi-platform/app.sqlite";
 const destination = process.argv[2];
 
 if (!destination) {
@@ -12,6 +12,12 @@ if (!destination) {
 
 if (fs.existsSync(destination)) {
   console.error(`Refusing to overwrite existing backup: ${destination}`);
+  process.exit(2);
+}
+
+// Opening a path that does not exist would create an empty database, and an empty backup of it.
+if (!fs.existsSync(source)) {
+  console.error(`Database not found: ${source}`);
   process.exit(2);
 }
 

@@ -1,4 +1,4 @@
-// Small pure helpers shared across domains (ENG-002 extraction from server.js).
+// Small pure helpers shared across domains.
 
 function norm(value) {
   return String(value ?? "").trim().toLowerCase();

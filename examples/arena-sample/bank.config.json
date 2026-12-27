@@ -1,0 +1,5 @@
+{
+  "label": "示例题",
+  "rooms": { "j": "J 桌", "t": "T 桌", "p": "P 桌" },
+  "questions": "questions.jsonl"
+}

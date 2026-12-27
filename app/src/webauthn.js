@@ -40,7 +40,7 @@ function createWebauthn({ db, config, id, sha, hmac, nowIso, nowMs }) {
       userID: new TextEncoder().encode(admin.id),
       attestationType: "none",
       excludeCredentials: credsFor(admin.id).map((c) => ({ id: c.credential_id, transports: JSON.parse(c.transports || "[]") })),
-      authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+      authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
     });
     return { options, challengeId: storeChallenge("register", admin.id, options.challenge) };
   }
@@ -55,7 +55,7 @@ function createWebauthn({ db, config, id, sha, hmac, nowIso, nowMs }) {
         expectedChallenge: ch.challenge,
         expectedOrigin: config.webauthnOrigins,
         expectedRPID: config.webauthnRpId,
-        requireUserVerification: false,
+        requireUserVerification: true,
       });
     } catch { return { ok: false, error: "Passkey 验证失败。" }; }
     if (!result.verified || !result.registrationInfo) return { ok: false, error: "Passkey 验证未通过。" };
@@ -74,7 +74,7 @@ function createWebauthn({ db, config, id, sha, hmac, nowIso, nowMs }) {
     const all = db.prepare("SELECT credential_id, transports FROM webauthn_credentials").all();
     const options = await webauthn.generateAuthenticationOptions({
       rpID: config.webauthnRpId,
-      userVerification: "preferred",
+      userVerification: "required",
       allowCredentials: all.map((c) => ({ id: c.credential_id, transports: JSON.parse(c.transports || "[]") })),
     });
     return { options, challengeId: storeChallenge("login", null, options.challenge) };
@@ -92,7 +92,7 @@ function createWebauthn({ db, config, id, sha, hmac, nowIso, nowMs }) {
         expectedChallenge: ch.challenge,
         expectedOrigin: config.webauthnOrigins,
         expectedRPID: config.webauthnRpId,
-        requireUserVerification: false,
+        requireUserVerification: true,
         credential: { id: row.credential_id, publicKey: Buffer.from(row.public_key, "base64url"), counter: row.counter, transports: JSON.parse(row.transports || "[]") },
       });
     } catch { return { ok: false }; }

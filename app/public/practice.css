@@ -1,6 +1,7 @@
 .practice-shell { width: min(1180px, calc(100vw - 30px)); }
 .practice-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 18px; margin-bottom: 18px; }
 .practice-nav h1 { margin: 2px 0 0; font-size: clamp(26px, 4vw, 42px); }
+.practice-nav > :first-child { justify-self: start; }
 .practice-nav > :last-child { justify-self: end; }
 .practice-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
 .practice-stats article { border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; background: var(--panel); box-shadow: var(--shadow-soft); }
@@ -78,7 +79,7 @@
 .practice-board-row small { display:block; color:var(--muted); font-weight:600; }
 
 @media (max-width: 700px) {
-  .practice-nav { grid-template-columns:1fr auto; }
+  .practice-nav { grid-template-columns:minmax(min-content,1fr) minmax(0,auto); } /* 名字太长就截短，不盖住旁边的 */
   .practice-nav > div { grid-column:1 / -1; grid-row:1; text-align:center; }
   .practice-nav > a { grid-row:2; }
   .practice-nav > :last-child { grid-row:2; }
@@ -88,9 +89,7 @@
   .mjhand-tray { padding-inline:8px; }
 }
 
-@media (prefers-color-scheme: dark) {
-  .situation-bar { background:linear-gradient(180deg,#16201c,#111a17); }
-  .answer-chip-user { background:#351b19; color:#ff9a94; }
-  .answer-chip-correct { background:#112c20; color:#74dda5; }
-  .feedback-panel.is-correct .answer-chip-user { background:#112c20; color:#74dda5; }
-}
+:where(:root[data-theme="dark"]) .situation-bar { background:linear-gradient(180deg,#16201c,#111a17); }
+:where(:root[data-theme="dark"]) .answer-chip-user { background:#351b19; color:#ff9a94; }
+:where(:root[data-theme="dark"]) .answer-chip-correct { background:#112c20; color:#74dda5; }
+:where(:root[data-theme="dark"]) .feedback-panel.is-correct .answer-chip-user { background:#112c20; color:#74dda5; }

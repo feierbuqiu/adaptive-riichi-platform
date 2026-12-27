@@ -265,12 +265,19 @@ test("server enforces health, host, admin-auth, CSRF, and abuse boundaries", { t
   assert.match(setCookie, /; HttpOnly/);
   assert.match(setCookie, /; SameSite=Strict/);
   assert.match(setCookie, /; Secure/);
+  assert.match(setCookie, /; Max-Age=86400$/);
   assert.doesNotMatch(setCookie, /; Domain=/i);
   const sessionCookie = setCookie.split(";")[0];
   const auditDb = new DatabaseSync(path.join(root, "app.sqlite"), { readOnly: true });
   const loginAudit = auditDb.prepare("SELECT actor_type, action, target_type FROM audit_logs WHERE action = 'admin_login' ORDER BY created_at DESC LIMIT 1").get();
   auditDb.close();
   assert.deepEqual({ ...loginAudit }, { actor_type: "admin", action: "admin_login", target_type: "admin_session" });
+
+  const injectedSearch = await request(port, "admin.localhost", `/api/admin/identity-search?q=${encodeURIComponent("' OR 1=1 --")}`, {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal(injectedSearch.status, 200, injectedSearch.body);
+  assert.deepEqual(JSON.parse(injectedSearch.body).results, [], "identity search must bind the query as data");
 
   const rejectedLogout = await request(port, "admin.localhost", "/api/admin/logout", {
     method: "POST",
@@ -283,4 +290,28 @@ test("server enforces health, host, admin-auth, CSRF, and abuse boundaries", { t
   });
   assert.equal(logout.status, 200, logout.body);
   assert.match(logout.headers["set-cookie"]?.[0] || "", /^__Host-admin_session=/);
+
+  const secondLogin = await request(port, "admin.localhost", "/api/admin/login", {
+    method: "POST",
+    body: { username: "admin", password: "test-admin-password", totp: totp("JBSWY3DPEHPK3PXP") },
+  });
+  assert.equal(secondLogin.status, 200, secondLogin.body);
+  const secondCookie = (secondLogin.headers["set-cookie"]?.[0] || "").split(";")[0];
+  const sessionId = decodeURIComponent(secondCookie.split("=")[1]).split(".")[0];
+  const sessionDb = new DatabaseSync(path.join(root, "app.sqlite"));
+  try {
+    sessionDb.prepare("UPDATE admin_sessions SET last_seen_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), sessionId);
+    const idle = await request(port, "admin.localhost", "/api/admin/me", { headers: { Cookie: secondCookie } });
+    assert.equal(JSON.parse(idle.body).loggedIn, false, "idle admin cookie must expire server-side");
+    const blocked = await request(port, "admin.localhost", "/api/admin/security", { headers: { Cookie: secondCookie } });
+    assert.equal(blocked.status, 401);
+
+    sessionDb.prepare("UPDATE admin_sessions SET created_at = ?, last_seen_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(), new Date().toISOString(), sessionId);
+    const old = await request(port, "admin.localhost", "/api/admin/me", { headers: { Cookie: secondCookie } });
+    assert.equal(JSON.parse(old.body).loggedIn, false, "absolute admin timeout must apply to old cookies too");
+  } finally {
+    sessionDb.close();
+  }
 });

@@ -61,9 +61,11 @@ test("registration and authentication options generate and store a one-time chal
   try {
     const reg = await w.registrationOptions({ id: "adm_1", username: "admin" });
     assert.equal(typeof reg.options.challenge, "string");
+    assert.equal(reg.options.authenticatorSelection.userVerification, "required");
     assert.ok(reg.challengeId);
     const auth = await w.authenticationOptions();
     assert.equal(typeof auth.options.challenge, "string");
+    assert.equal(auth.options.userVerification, "required");
     assert.ok(auth.challengeId);
     const stored = db.prepare("SELECT COUNT(*) AS n FROM webauthn_challenges").get().n;
     assert.equal(stored, 2);

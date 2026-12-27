@@ -1,10 +1,20 @@
-# 素材来源与授权（NOTICE）
+# Origin and license of the tile images
 
-`tiles/` 内的 SVG 立直麻将牌面为**第三方开源素材**，据提供者说明为 **CC0 / 公有领域（原作者已放弃全部权利）**，可自由使用、修改、商用。
+The 43 SVG files in `tiles/` were not drawn by this project. They are released
+under the **GNU General Public License v3.0**; the full text is in
+[LICENSE](LICENSE). The code of this project is under the MIT License, see
+`LICENSE` in the root of the repository. The two are separate.
 
-- 本素材由应用的练习牌面接口和本目录演示共同使用。
-- 若上游仓库附带 `LICENSE`，以其为准；此处记录其为公有领域以备查。
-- `tiles.js` 仅做「编码 → 素材文件名」的映射，不修改素材本身。
+| Files | Origin | Changes |
+|---|---|---|
+| all 42 files except `back2.svg` | the [`simple_tiles`](https://github.com/WarL0ckNet/tile-art/tree/72bc9f6d29f86cf2c9f516462fb34121f8b82d5d/simple_tiles) folder of [WarL0ckNet/tile-art](https://github.com/WarL0ckNet/tile-art), GPL-3.0 | June 2026: `viewBox` and `preserveAspectRatio` added to the root `<svg>` element, so that the tiles scale. The drawings are unchanged: without these two attributes every file is identical to the upstream one |
+| `back2.svg` | made from `back.svg` above | December 2026: the colour of the back is `#506b78` instead of `#ffba1e`, nothing else |
 
-## 备注
-- 字牌 `tan=东(1z)`、`xia=西(3z)` 已通过渲染截图确认。
+According to the upstream readme the drawings are based on raster icons from
+<https://martinpersson.org>, vectorised by an unknown author and reworked
+upstream. Martin Persson allows personal and commercial use of his icons on
+condition that his page is linked.
+
+Anybody who passes these images on, changed or not, has to follow the terms of
+the GPL-3.0: include the full license text, keep the origin above, and state
+what was changed.

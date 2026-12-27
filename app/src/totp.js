@@ -1,4 +1,4 @@
-// TOTP (RFC 6238) verification for administrator login (ENG-002 extraction).
+// TOTP (RFC 6238) verification for administrator login.
 // Accepts a ±1 step window and compares codes in constant time. A missing secret only
 // passes outside production, to keep local development friction-free.
 

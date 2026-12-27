@@ -1,4 +1,4 @@
-// Database migration CLI (ENG-003 / release pipeline).
+// Database migration CLI.
 //
 //   node scripts/migrate.mjs            apply pending migrations to DB_PATH
 //   node scripts/migrate.mjs --status   print the applied-migration ledger of DB_PATH
