@@ -81,9 +81,9 @@
 
   function common(q, w, s, b, k, reach, end) {
     var V = {}, r = river(w, end), cutAt = function (t) { return w.cuts.slice(0, end).filter(function (c) { return c.k === t; }).map(function (c) { return c.at; }); };
-    var hands = w.cuts.slice(0, reach && s.ron ? end - 1 : end).filter(function (c) { return c.hand && !c.forced; }), k1 = hands[hands.length - 1], k2 = hands[hands.length - 2], lead = reach && s.ron ? "宣言前" : "";
+    var hands = w.cuts.slice(0, reach && s.ron ? end - 1 : end).filter(function (c) { return c.hand && !c.forced; }), k1 = hands[hands.length - 1], k2 = hands[hands.length - 2], lead = reach && s.ron ? "宣言前" : "", tail = reach ? "" : "（吃碰以后打的不算）";
     function cutSay(words, c) { return c ? words + (num(c.k) && suit(c.k) === suit(k) || !num(c.k) ? "是 " + name(c.k) : "在别的花色（" + name(c.k) + "）") : "除了吃碰以后打的，没有别的手切"; }
-    V.cut1 = fact(facing(k1 ? k1.k : -1, k), cutSay(lead + "最后一张手切", k1), k1 ? [k1.at] : []); V.cut2 = fact(facing(k2 ? k2.k : -1, k), cutSay(lead + "倒数第二张手切", k2), k2 ? [k2.at] : []);
+    V.cut1 = fact(facing(k1 ? k1.k : -1, k), cutSay(lead + "最后一张手切" + tail, k1), k1 ? [k1.at] : []); V.cut2 = fact(facing(k2 ? k2.k : -1, k), cutSay(lead + "倒数第二张手切" + tail, k2), k2 ? [k2.at] : []);
     var n = suitCount(w, end, suit(k)); V.suit = fact(Math.min(n, 5), (num(k) ? COLOR[suit(k)] : "字牌") + "他" + (n ? "打过 " + (n > 4 ? "5 张以上" : n + " 张") : "一张都没打过"));
     V.dora = fact(near(b.dora, k), nearSay(b.dora, k)); n = bins(end, [7, 9, 11, 13, 15, 17]); V.turn = fact(n, reach ? "他打到第 " + ["6 张或更早", "7、8 张", "9、10 张", "11、12 张", "13、14 张", "15、16 张", "17 张或更晚"][n] + "立直" : "他已经打了 " + (n === 1 ? "8 张" : TURNS[n]));
     n = bins(suitCount(w, end, 3), [1, 2, 3, 4, 6]); V.hons = fact(n, "字牌他" + HONS[n]);
@@ -99,7 +99,7 @@
     V.flush = f.ms > 1 ? fact(8, "数牌副露了不止一门，做不成染手", call) : f.ms === 0 ? fact(9, "还没有数牌的副露", call) : num(k) && suit(k) === f.col ? fact(few, "数牌副露只有" + COLOR[f.col] + "，它就是" + COLOR[f.col] + "，" + COLOR[f.col] + "他" + (few ? "打过 " + (few > 2 ? "3 张以上" : few + " 张") : "一张都没打过"), call)
       : fact((num(k) ? 6 : 4) + (few > 1 ? 1 : 0), "数牌副露只有" + COLOR[f.col] + "，它" + (num(k) ? "不是" + COLOR[f.col] : "是字牌") + "，" + COLOR[f.col] + (few > 1 ? "他打过 2 张以上" : "他打过不到 2 张"), call);
     function took(t) { return w.still[t] ? 3 : w.left[t] ? 2 : w.any[t] ? 1 : 0; }
-    V.took = took; V.pass = fact(took(k), ["他副露以后，还没有别家打过它", "他副露以后，别家打过它，他没碰", "他副露以后，上家打过它，他没吃也没碰", "他最后一次手切以后，别家打过它，他没和"][took(k)], w.still[k] || w.left[k] || w.any[k]);
+    V.took = took; V.pass = fact(took(k), ["他副露以后，别家还没有打过它（他吃碰走的不算）", "他副露以后，对家或下家打过它，他没碰", "他副露以后，上家打过它，他没吃也没碰", "他最后一次手切以后，别家打过它，他没和"][took(k)], w.still[k] || w.left[k] || w.any[k]);
     V.pons = fact(pons * 4 + chis, callsSay(sum(w.pon), sum(w.chi)), call);
     var beside = num(k) && [1, -1].some(function (d) { return w.md[move(k, d)] > 0; }), same = w.md[k] > 0, l = num(k) ? (beside ? 1 : 0) + (same ? 2 : 0) : same ? 2 : 0; V.meld = fact(l, ["副露里没有它，也没有挨着它的牌", "副露里有挨着它的牌", "副露里已经用了它", "副露里用了它，也用了挨着它的牌"][l], call);
     V.after = fact(facing(forced ? forced.k : -1, k), !forced ? "他还没有在吃碰以后打过牌" : "最后一次吃碰以后马上打的" + (num(forced.k) && suit(forced.k) !== suit(k) ? "在别的花色（" + name(forced.k) + "）" : "是 " + name(forced.k)), forced ? [forced.at] : []);
@@ -112,13 +112,20 @@
     function gone(t) { return s.passed(t) || (!reach && Boolean(w.still[t])); }
     function prior(t) { return t in r.first && (!reach || r.first[t] < end); }
     var up = num(k) && m9(k) <= 5 && !gone(k + 3), dn = num(k) && m9(k) >= 3 && !gone(k - 3), lines = (up ? 1 : 0) + (dn ? 1 : 0), over = [k + 3, k - 3].filter(function (t, i) { return num(k) && (i ? m9(k) >= 3 : m9(k) <= 5) && gone(t); });
-    V.cls = fact(num(k) ? rank(k) * 3 + (both ? 2 : 1) - lines : 15 + (s.worth[k] > 0 ? 1 : 0), !num(k) ? (s.worth[k] > 0 ? "役牌 " : "客风 ") + name(k) : !over.length ? "无筋的 " + name(k) : both && over.length === 1 ? "半筋的 " + name(k) + "（" + names(over) + " 过了）" : both ? "两筋的 " + name(k) + "（" + names(over.slice().reverse()) + " 都过了）" : "筋牌 " + name(k) + "（" + names(over) + " 过了）", over.reduce(function (list, t) { return list.concat(V.cutAt(t), w.since[t] || [], reach ? [] : w.still[t] || []); }, []));
+    /* 只靠别家打过、他没和来排除的筋，牢不牢要看他的役：2 副露全是二到八，过的是一、九（他多半做断幺，本来就和不了一、九，那条筋照样听得到）；1 没碰役牌、断幺也做不成，过的是二到八（可能只有一头有役）；0 大体上可以当过了。
+       他上一次打牌以后才过的不在内：同一巡里他振听，那条筋这一刻真的和不了 */
+    function weak(t) { return reach || t in r.first || s.passed(t) || !w.still[t] ? 0 : V.fan.l === 2 && rank(t) === 0 ? 2 : V.fan.l === 3 && rank(t) > 0 ? 1 : 0; }
+    var soft = over.filter(weak), doubt = !soft.length ? "" : V.fan.l === 2 ? "。可是他副露全是二到八，多半做断幺，和不了 " + names(soft) + "：它过了不算数，这条筋照样听得到" : "。可是他没碰役牌、断幺也做不成，可能只有一头有役：" + names(soft) + " 过了，这条筋不一定真排除";
+    function later(t) { return reach ? w.cuts.slice(end).filter(function (c) { return c.k === t; }).map(function (c) { return c.at; }) : []; } /* 他立直以后自己摸切的 */
+    V.cls = fact(num(k) ? rank(k) * 3 + (both ? 2 : 1) - lines : 15 + (s.worth[k] > 0 ? 1 : 0), !num(k) ? (s.worth[k] > 0 ? "役牌 " : "客风 ") + name(k) : !over.length ? "无筋的 " + name(k) : both && over.length === 1 ? "半筋的 " + name(k) + "（" + names(over) + " 过了）" : both ? "两筋的 " + name(k) + "（" + names(over.slice().reverse()) + " 都过了）" : "筋牌 " + name(k) + "（" + names(over) + " 过了）", over.reduce(function (list, t) { return list.concat(V.cutAt(t), (reach ? w.since : w.still)[t] || [], later(t)); }, []));
+    if (doubt) V.cls.say += doubt;
     V.left = fact(un[k], un[k] ? (un[k] === 4 ? "四枚都没见到" : "还有 " + un[k] + " 枚没见到") : "剩下的都在您手里");
     function pair(d) { return [k + d, k + 2 * d]; }
     var ways = (up ? [pair(1)] : []).concat(dn ? [pair(-1).reverse()] : []), comb = sum(ways.map(function (x) { return un[x[0]] * un[x[1]]; })), middle = num(k) && m9(k) >= 1 && m9(k) <= 7 ? un[k + 1] * un[k - 1] : 0, end3 = m9(k) === 2 && num(k) ? [k - 2, k - 1] : m9(k) === 6 && num(k) ? [k + 1, k + 2] : null, kan = middle + (end3 ? un[end3[0]] * un[end3[1]] : 0);
+    var shut = soft.length ? "照筋算，两面听不到它（" + names(soft) + " 那条除外）" : over.some(function (t) { return !reach && !(t in r.first) && !s.passed(t); }) ? "照筋算，两面听不到它" : "两面听不到它"; /* 副露家靠别家打过的牌排除的，偶尔还有例外，不说死 */
     function rest(x) { return names(x) + "，还剩 " + un[x[0]] + " 枚、" + un[x[1]] + " 枚没见到"; }
     V.comb = fact(!num(k) || !lines ? 9 : bins(comb, [1, 4, 7, 10, 13, 17, 25]), comb ? "两面听它要的 " + ways.map(rest).join("；或者 ") + "，能凑 " + comb + " 种" + (comb > 24 ? "" : "（" + ["", "1 到 3", "4 到 6", "7 到 9", "10 到 12", "13 到 16", "17 到 24"][bins(comb, [1, 4, 7, 10, 13, 17, 25])] + " 种算一档）") : "两面听它要的牌见了四枚，凑不出来了");
-    V.kan = fact(!num(k) || lines ? 9 : bins(kan, [1, 4, 7, 10, 13]), !kan ? (m9(k) === 0 || m9(k) === 8 ? "两面听不到它，只能单骑、双碰" : "两面听不到它，嵌张、边张也凑不出来") : "两面听不到它；嵌张要的 " + rest([k - 1, k + 1]) + (end3 ? "；边张要的 " + rest(end3) : ""));
+    V.kan = fact(!num(k) || lines ? 9 : bins(kan, [1, 4, 7, 10, 13]), !kan ? (m9(k) === 0 || m9(k) === 8 ? shut + "，只能单骑、双碰" : shut + "，嵌张、边张也凑不出来") : shut + "；嵌张要的 " + rest([k - 1, k + 1]) + (end3 ? "；边张要的 " + rest(end3) : ""));
     /* 那几张牌他打过没有：0 没打过，1 后来打的，2 前五张里就打了，3 最近三张里才打的（只有副露家分出来） */
     function state(list) {
       var hit = list.filter(function (t) { return t >= 0 && prior(t); }), first, last;
@@ -137,7 +144,7 @@
     if (reach) { a = w.cuts[end - 1]; V.decl = fact(facing(a.k, k) + (a.hand ? 0 : 13), "宣言牌是" + (a.hand ? "手切" : "摸切") + "的 " + name(a.k) + (num(k) && num(a.k) && suit(a.k) !== suit(k) ? "，在别的花色" : ""), [a.at]); }
     function from(t) { return !(t in r.first) ? 4 : reach && r.first[t] === end ? 3 : r.first[t] <= 5 ? 1 : 2; }
     var src = over.map(function (t) { return { t: t, s: from(t) }; }).sort(function (x, y) { return y.s - x.s; });
-    V.suji = fact(!num(k) ? 9 : !src.length ? 0 : src.length > 1 ? 5 : src[0].s, src.length === 1 ? ["", name(src[0].t) + " 是他前五张里打的", name(src[0].t) + " 是他后来打的", name(src[0].t) + " 就是宣言牌", name(src[0].t) + " 是别家打过、他没和的"][src[0].s] : "", src.length === 1 ? V.cutAt(src[0].t).concat(w.since[src[0].t] || []) : []);
+    V.suji = fact(!num(k) ? 9 : !src.length ? 0 : src.length > 1 ? 5 : src[0].s, src.length === 1 ? ["", name(src[0].t) + " 是他前五张里打的", name(src[0].t) + " 是他后来打的", name(src[0].t) + " 就是宣言牌", name(src[0].t) + (!reach ? " 是别家打过、他没和的" : w.since[src[0].t] ? " 是立直以后别家打过、他没和的" : " 是他立直以后自己摸切的")][src[0].s] : "", src.length === 1 ? V.cutAt(src[0].t).concat((reach ? w.since : w.still)[src[0].t] || [], src[0].s === 4 ? later(src[0].t) : []) : []);
     var alive = 0, good = 0, x, t;
     for (x = 0; x < 3; x += 1) for (t = 9 * x; t < 9 * x + 6; t += 1) {
       if (!gone(t) && !gone(t + 3) && un[t + 1] > 0 && un[t + 2] > 0) alive += 1;
@@ -147,7 +154,7 @@
     a = up && prior(k - 1 >= 0 && m9(k) > 0 ? k - 1 : -1) && m9(k) + 4 <= 8 && prior(k + 4) ? [k - 1, k + 4, k, k + 3] : dn && m9(k) < 8 && prior(k + 1) && m9(k) - 4 >= 0 && prior(k - 4) ? [k - 4, k + 1, k - 3, k] : null; V.span = fact(a ? 1 : 0, a ? names(a.slice(0, 2)) + " 他都打过，中间正好夹着 " + (m9(a[2]) + 1) + "-" + name(a[3]) : "这条筋两头外侧的牌，他没有都打过", a ? V.cutAt(a[0]).concat(V.cutAt(a[1])) : []);
     if (!reach) {
       a = [up ? k + 3 : -1, dn ? k - 3 : -1].filter(function (z) { return z >= 0; }).map(function (z) { return { t: z, s: V.took(z) }; }).sort(function (y, z) { return z.s - y.s; });
-      V.pass3 = !num(k) || !lines ? fact(4, "") : fact(a[0].s, a[0].s ? "同一条筋的 " + name(a[0].t) + "，" + (a[0].s === 2 ? "他副露以后上家打过，他没吃" : "他副露以后别家打过，他没动") : "同一条筋的 " + names(a.map(function (z) { return z.t; })) + "，他副露以后还没有别家打过", a[0].s ? w.left[a[0].t] || w.any[a[0].t] : []);
+      V.pass3 = !num(k) || !lines ? fact(4, "") : fact(a[0].s, a[0].s ? "同一条筋的 " + name(a[0].t) + "，" + (a[0].s === 2 ? "他副露以后上家打过，他没吃" : "他副露以后别家打过，他没动") : "同一条筋的 " + names(a.map(function (z) { return z.t; })) + "，他副露以后别家还没有打过（他吃碰走的不算）", a[0].s ? w.left[a[0].t] || w.any[a[0].t] : []);
     }
     return V;
   }
