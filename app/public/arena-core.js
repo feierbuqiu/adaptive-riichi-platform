@@ -79,8 +79,8 @@
   }
   /* 送给网页的机会，不到 1% 的多留一位：真的是 0 才是 0，再小也至少写成万分之一。舍成 0 的话，网页就把“很少见”说成“不可能”了 */
   function fine(p) { var unit = p >= 0.01 ? 1000 : 10000; return p > 0 ? Math.max(1, Math.round(unit * p)) / unit : 0; }
-  /* 答完以后说的：这样选平均有几成机会、最好的有几成，两个数是写给人看的。是不是最好的（top）、是不是一点机会都没有（none），照原来的数判，不看舍入以后的 */
-  function oddsOf(k, value) { var out = { mine: fine(value), best: fine(k.high), top: value >= k.high - 1e-9, none: !(value > 0) }; if (k.whole) out.whole = true; return out; }
+  /* 答完以后说的：这样选平均有几成机会、最好的有几成，两个数是写给人看的。是不是最好的（top）、是不是和最好的一样大（even）、是不是一点机会都没有（none），照原来的数判，不看舍入以后的 */
+  function oddsOf(k, value) { var out = { mine: fine(value), best: fine(k.high), top: value >= k.high - 1e-9, none: !(value > 0) }; if (Math.abs(value - k.high) < 1e-9) out.even = true; if (k.whole) out.whole = true; return out; }
   /* 给人看的百分数。四选一、谁听牌了、听没听牌恰好有一个是对的，几个数加起来正好 100：先都舍去零头，差的几个 1 给零头最大的。
      填空可以有好几张铳牌，各看各的，四舍五入。机会不到 1% 的不写数（null），真的不可能才是 0 */
   function percentsOf(question, p) {

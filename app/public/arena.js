@@ -281,7 +281,10 @@
     $("seek").max = q.ev.length; $("seek").value = cursor;
     $("seekText").textContent = end ? "现在" : "第 " + cursor + " / " + q.ev.length + " 步";
   }
-  function seek(n) { cursor = Math.max(0, Math.min(round.items[at].q.ev.length, n)); drawTable(); }
+  /* 从前面某一步跳到最后一步看线索的，记着原来停在哪一步，看完好回去。自己动了牌桌、换了一题，就不记了 */
+  var paused = null;
+  function unpause() { var back = document.querySelector("#ask .to-table.back"); paused = null; if (back) back.remove(); }
+  function seek(n) { unpause(); cursor = Math.max(0, Math.min(round.items[at].q.ev.length, n)); drawTable(); }
   /* 指着一副副露，把它在牌河里的竖线和被拿走的那张一起点亮 */
   function light(event) {
     var el = event.target.closest && event.target.closest("[data-call]"), id = el && el.getAttribute("data-call");
@@ -479,12 +482,10 @@
   }
   /* 一点读的分照这一轮的单位写：单打的时候满分 10 分，综合里满分 1 分 */
   function score(points) { return String(Math.round(10 * C.worthIn(round.mode, "multi", points)) / 10); }
-  /* 一点读这一题的分是怎么来的 */
+  /* 一点读这一题的分是怎么来的。平均得几分是照满分 10 分写的，这里也照 10 分写；综合里一题算 1 分，另外说一句 */
   function workOf(answer, right) {
-    var hit = C.hits(answer, right), wrong = answer.length - hit;
-    if (!hit) return "一张没中";
-    if (hit === right.length && !wrong) return "全部选中，没有多选";
-    return "铳牌 " + right.length + " 张，选中 " + hit + " 张得 " + score(C.fillScore(hit, hit, right.length)) + (wrong ? "；选错 " + wrong + " 张扣 " + score(C.WRONG * wrong) : "");
+    var hit = C.hits(answer, right), wrong = answer.length - hit, all = hit === right.length && !wrong;
+    return "满分 10 分，铳牌 " + right.length + " 张：" + (all ? "全部选中，没有多选，得 10 分" : (hit ? "选中 " + hit + " 张得 " + C.fillScore(hit, hit, right.length) + " 分" : "一张都没选中") + (wrong ? "，选错 " + wrong + " 张扣 " + C.WRONG * wrong + " 分" : "") + "，最少 0 分") + (round.mode === "multi" ? "" : "。这一轮每题满分 1 分，照十分之一记");
   }
   /* quiet：打的时候写机器队，只说中没中，不写它得了几分 */
   function verdictEl(name, q, a, points, answer, passed, quiet) {
@@ -509,7 +510,7 @@
     var out = waits.filter(function (code) { return ron.indexOf(code) < 0; });
     if (!out.length) return "";
     q.ev.forEach(function (e, i) { if (e[0] === "d" && e[1] === seat) last = i; });
-    if (!ron.length) return (q.ev.some(function (e) { return waited(e) && e[1] === seat; }) ? "振听" : q.ev.slice(last + 1).some(waited) ? "同巡振听" : "没有役") + "，荣和不了";
+    if (!ron.length) return (q.ev.some(function (e) { return waited(e) && e[1] === seat; }) ? "振听，荣和不了" : q.ev.slice(last + 1).some(waited) ? "同巡振听，荣和不了" : "没有役，和不了");
     var open = openOf(q);
     var own = s.melds[seat].reduce(function (list, m) { return list.concat(m.used, m.tile); }, hand);
     function many(list, code) { return list.filter(function (x) { return five(x) === code; }).length; }
@@ -526,8 +527,8 @@
   /* 答完以后说机会：榜的题目；选项多的，上面两条写的是什么的机会；对的那一行挂什么牌子；一个选项叫什么。差几步听牌的旧题只问听没听，榜的题目另写 */
   var CHANCE = {
     four: ["四张牌各是铳牌的机会", "", "铳牌", "张"], single: ["每张牌是铳牌的机会", "是铳牌的机会", "铳牌", "张"], multi: ["每张牌是铳牌的机会", "", "铳牌", "张"], who: ["两家各自听牌的机会", "", "听牌的", "家"], ready: ["差几步，各有多大机会", "", "答案", "个答案"],
-    yaku: ["每个役的机会", "他荣和时有这个役的机会", "答案", "个役"], flush: ["真的假的，各有多大机会", "", "答案", "个答案"], held: ["四种牌各自在他手里的机会", "", "他有", "种"], heldfill: ["每种牌在他手里的机会", "他手里有这种牌的机会", "他有", "种"],
-    wall: ["四种牌各自剩得最多的机会", "", "剩最多", "种"], value: ["四个金额各有多大机会", "", "答案", "个金额"], valuefill: ["每个点数的机会", "正好付这么多的机会", "答案", "个点数"],
+    yaku: ["每个役的机会", "他这一手听牌带这个役的机会", "答案", "个役"], flush: ["真的假的，各有多大机会", "", "答案", "个答案"], held: ["四种牌各自在他手里的机会", "", "他有", "种"], heldfill: ["每种牌在他手里的机会", "他手里有这种牌的机会", "他有", "种"],
+    wall: ["哪一种剩得最多，各有多大机会", "", "剩最多", "种"], value: ["四个金额各有多大机会", "", "答案", "个金额"], valuefill: ["每个点数的机会", "正好付这么多的机会", "答案", "个点数"],
   };
   /* 选项多的：先写您选的、最好的两条，全部的排在他的手牌下面，只列前十名 */
   function isLong(q) { return C.openOf(q).length > 4; }
@@ -541,7 +542,7 @@
     if (q.mode === "held") { n = countIn(hand, a.right); return h("div", { class: "facts-of" }, h("p", {}, tile(a.right, "", cn(a.right)), "他有 " + n + " 张，另外三种一张都没有。")); }
     if (q.mode === "flush") {
       suit = s.melds[seat].reduce(function (x, m) { return m.tile[1] === "z" ? x : m.tile[1]; }, ""); off = hand.filter(function (x) { return x[1] !== "z" && x[1] !== suit; }); suit = { m: "万子", p: "筒子", s: "索子" }[suit] || "副露那一门";
-      return h("div", { class: "facts-of" }, h("p", {}, "他暗手里" + suit + "以外的数牌" + (!off.length ? "一张都没有，是真的。" : "有 " + off.length + " 张：" + off.map(cn).join("、") + "。全扔掉，" + (a.right === "yes" ? "离听牌也不会变远，是真的。" : "离听牌就更远了，是假的。"))));
+      return h("div", { class: "facts-of" }, h("p", {}, "他暗手里" + suit + "以外的数牌" + (!off.length ? "一张都没有，是真的。" : "有 " + off.length + " 张：" + off.map(cn).join("、") + "。全扔掉，" + (a.right === "yes" ? "离听牌也不会变远，是真的。" : a.waits[String(seat)].length ? "就不听牌了，是假的。" : "离听牌就更远了，是假的。"))));
     }
     if (q.mode === "wall") return h("table", { class: "facts-of" }, h("thead", {}, h("tr", {}, ["", "牌山（连王牌）", "下家", "对家", "上家"].map(function (word) { return h("th", { scope: "col" }, word); }))), h("tbody", {}, q.options.map(function (code) {
       var held = [1, 2, 3].map(function (rel) { return countIn(a.hands[String((q.me + rel) % 4)], code); });
@@ -562,16 +563,42 @@
   function getsMine(item) { return getsOf(item.odds.mine, item.odds.none === false || (!item.odds.whole && item.dead.length < [].concat(item.mine).length)); }
   /* 选得是不是最好的：和机器队一样，或者平均一样高。照没有四舍五入的数判，服务器给的 */
   function isBest(item) { return Boolean(item.odds && item.odds.top) || JSON.stringify(item.mine) === JSON.stringify(item.a.machine); }
+  /* ---------- 两个数怎么比 ----------
+     说哪边高、差多少、差不多，全页都只拿写出来的那两个数比：玩家看得到的就是这两个数。写着 29% 和 24%，不能这一题说偏向、那一题说差不多；写成一样的，不能说谁高。
+     没有取整的数只用来判一件事：是不是真的一样大（服务器给的 top）。差 3 个百分点以内的叫差不多：换一个读法，同一个数本来就会差两三个百分点。一点读比的是平均得分，差 0.3 分以内叫差不多。
+     “不到 1%”当 0.5 算。它和别的数差多少写不出整数：差得近的说“不到”，差得远的说“将近” */
+  var NEAR = 3;
+  function sizeOf(words) { return /不到/.test(words) ? parseFloat(words.replace(/^\D+/, "")) / 2 : parseFloat(words); }
+  function round1(x) { return Math.round(10 * x) / 10; }
+  /* x、y 是写出来的两个数（“29%”“不到 1%”，或者“1.2 分”“不到 0.1 分”）。d 是头一个比后一个大多少，near 是差不多，say 是差多少 */
+  function versus(x, y) {
+    var pts = /分/.test(x + y), step = pts ? 0.1 : 1, unit = pts ? " 分" : " 个百分点", a = sizeOf(x), b = sizeOf(y), low = Math.min(a, b), high = Math.max(a, b), near = round1(high - low) <= (pts ? NEAR / 10 : NEAR), show = function (n) { return pts ? n.toFixed(1) : String(n); };
+    return { d: a - b, near: near, say: high - low < step - 1e-9 ? "不到 " + step + unit : low > 0 && low < step ? (near ? "不到 " : "将近 ") + show(high) + unit : show(round1(high - low)) + unit };
+  }
+  /* “只差 3 个”“只差不到 1 个”：数字前面空一格，字前面不空，引号两边也不空 */
+  function tight(words) { return words.replace(/ (?=不到|将近)/g, "").replace(/ ?(“[^”]*”) ?/g, "$1"); }
+  /* 您选的写出来不到 3%：直接说机器队估了几成 */
+  function barely(item) { var said = mineSaid(item); return said === "0%" ? "机器队估的是 0" : /不到/.test(said) ? "机器队估" + said : "机器队只估 " + said; }
+  /* 您选的和最好的，写出来各是多少 */
+  function mineSaid(item) { return item.q.mode === "multi" ? getsMine(item) : saidOf(rowOf(item, item.mine)); }
+  function bestSaid(item) { return item.q.mode === "multi" ? getsOf(item.odds.best) : saidOf(rowOf(item, item.a.machine)); }
+  function shortfall(item) { return versus(mineSaid(item), bestSaid(item)); }
+  /* 真的一样大：没有取整以前就一样（even 由服务器比）。旧题里有几道，机器队选的不是它自己估得最大的，您选的比它还大一点，那不叫一样大 */
+  function tied(item) { return Boolean(item.odds.even) && mineSaid(item) === bestSaid(item); }
+  /* 旧题里有几道，机器队给不可能的选项留了机会 */
+  function unseen(item) { return (item.team < C.TEAM ? "旧版" : "") + "机器队没有看出来"; }
+  /* 几乎没有机会：写出来不到 3% */
+  function hardly(item) { return item.q.mode !== "multi" && sizeOf(mineSaid(item)) < 3; }
   /* 您选的有几成机会，最好的有几成：分跟着这两个数的差走，所以摆在加减分下面。机器队选的就是机会最大的 */
   function oddsEl(q, item) {
     if (!item.odds || !item.chances) return null;
     if (!isLong(q)) return ranksEl(q, item); /* 选项少，直接全排出来 */
-    var multi = q.mode === "multi", words = !isTiles(q.mode), same = isBest(item);
+    var multi = q.mode === "multi", words = !isTiles(q.mode), own = JSON.stringify(item.mine) === JSON.stringify(item.a.machine), same = own || tied(item);
     function row(name, answer, x, cls, say) {
       return h("div", { class: "odd " + cls }, h("span", {}, name), h("span", { class: "face" }, multi ? [].concat(answer).length + " 张" : words ? textOf(q, answer)[0] : tile(answer, "", cn(answer))), h("div", { class: "bar" }, h("i", { style: "width:" + Math.max(x > 0 ? 2 : 0, Math.round(100 * x / item.odds.best)) + "%" })), h("b", {}, say));
     }
-    return h("div", { class: "odds" + (multi ? " words" : words ? " words wide" : "") }, h("small", {}, multi ? "照场上的线索，这样选平均得几分（满分 " + C.FULL + "）" : "照场上的线索，" + CHANCE[q.mode][1], h("button", { type: "button", class: "all", on: { click: showRanks } }, isWaits(q) ? "看每张牌的机会 ↓" : "看全部的机会 ↓")),
-      row("您选的", item.mine, item.odds.mine, "mine", multi ? getsMine(item) : saidOf(rowOf(item, item.mine))), same ? null : row("最好的", item.a.machine, item.odds.best, "best", multi ? getsOf(item.odds.best) : saidOf(rowOf(item, item.a.machine))));
+    return h("div", { class: "odds" + (multi ? " words" : words ? " words wide" : "") }, h("small", {}, multi ? "机器队照场上的线索估：这样选平均得几分（满分 " + C.FULL + "）" : "机器队照场上的线索估：" + CHANCE[q.mode][1], h("button", { type: "button", class: "all", on: { click: showRanks } }, isWaits(q) ? "看每张牌的机会 ↓" : "看全部的机会 ↓")),
+      row("您选的", item.mine, item.odds.mine, "mine", multi ? getsMine(item) : saidOf(rowOf(item, item.mine))), same ? null : row(isBest(item) ? "机器队" : multi ? "最好的" : "最大的", item.a.machine, item.odds.best, "best", multi ? getsOf(item.odds.best) : saidOf(rowOf(item, item.a.machine))));
   }
   /* 每个选项各有几成机会，从高到低排成榜。四选一、谁听牌了、听没听牌选项少，全排出来，摆在加减分下面；填空排前十名，摆在他的手牌下面，免得把手牌挤下去。
      每一行就是一条横条，底色有多长，机会就是第一名的几成。您选的、机器队选的、真正的铳牌掉在十名以外，补在后面，写明第几名 */
@@ -588,136 +615,224 @@
     var s = tableAt(q, q.ev.length), seat = q.target[0], calls = s.melds[seat].length, cuts = s.river[seat].length, run = 0, at = cuts < 10 ? 0 : cuts < 13 ? 1 : cuts < 17 ? 2 : 3;
     if (calls > 3) return { sure: true, words: "他副露了四组，手里只剩一张，一定听着" };
     while (run < cuts && s.river[seat][cuts - 1 - run].cut) run += 1;
-    return { words: "和他一样副露 " + (calls < 3 ? calls + " 次" : "3 次以上") + "、打过 " + ["8、9 张", "10 到 12 张", "13 到 16 张", "17 张以上"][at] + "、" + (!run ? "上一张就是手切的" : "最后一次手切以后又摸切了 " + (run < 5 ? run + " 张的" : "5 张以上的")) + "，平均 " + HEARD[Math.max(1, calls) - 1][at][Math.min(run, 5)] + "% 真的听牌" };
+    return { words: "和他一样副露 " + (calls < 3 ? calls + " 次" : "3 次以上") + "、打过 " + ["8、9 张", "10 到 12 张", "13 到 16 张", "17 张以上"][at] + "、" + (!run ? "最近一张就是手切的" : "最后一次手切以后又摸切了 " + (run < 5 ? run + " 张的" : "5 张以上的")) + "，平均 " + HEARD[Math.max(1, calls) - 1][at][Math.min(run, 5)] + "% 真的听牌" };
   }
   /* 规则页和“这个数怎么读”里引用的数，都是照上场的题数出来的，由题库带着；页面上一个都不写死。题库没有带的，那一句就不写数 */
   function fact(name) { return status && status.facts ? status.facts[name] : null; }
   function pct1(x) { return (100 * x).toFixed(1) + "%"; }
   /* 标的和真中的，三档各是多少 */
-  function checked(mode, sit) { var rows = (fact("fill") || {})[mode + "|" + sit]; return rows ? rows.map(function (x, i) { return (i ? "标 " : "平均标 ") + pct1(x[0]) + " 的" + (i ? "" : "一档") + "，真的中 " + pct1(x[1]); }).join("；") : ""; }
-  function readEl(q, best) {
-    var riichi = q.sit === "riichi", fills = isFill(q.mode), like = riichi || q.mode === "who" || !(isWaits(q) || q.mode === "ready") ? null : heardOf(q), words, close = "换一个读法来看，同一个数差两三个百分点是常事。前后两名只差一点的，当成一样就行。", proof = fills && checked(q.mode, q.sit);
-    proof = proof && "准不准，拿现在场上的题的真结果查过：" + proof + "。";
+  function checked(mode, sit) { var rows = (fact("fill") || {})[mode + "|" + sit]; return rows ? rows.map(function (x, i) { return (i ? "估成 " : "平均估成 ") + pct1(x[0]) + " 的" + (i ? "" : "那些牌") + "，真的中 " + pct1(x[1]); }).join("；") : ""; }
+  /* 差几步：这种题里各占几成，和牌桌上不一样，往哪边差、差多少照数说 */
+  function stepsRead(item, like) {
+    var mix = Y.mixOf(item.team), here = percent(mix[0]), there = like.sure ? "100%" : /平均 (\d+%)/.exec(like.words)[1], far = versus(there, here), late = versus(percent(Y.NATURE[3]), percent(mix[3]));
+    return "这种题里真听牌的占 " + here + "。牌桌上，" + like.words + (far.near ? "，和这种题差不多" : "。这说的是平均，不是他这一手：放回牌桌，“听牌”这一行要往" + (far.d > 0 ? "上" : "下") + "调一些") + "。" + (Y.cannot(item.q, "3") ? "" : "三向听以上在这种题里占 " + percent(mix[3]) + "，牌桌上只有 " + pct1(Y.NATURE[3]) + (late.near ? "" : "，放回牌桌要往下调得多") + "。");
+  }
+  function readEl(q, item) {
+    var riichi = q.sit === "riichi", fills = isFill(q.mode), like = riichi || q.mode === "who" || !(isWaits(q) || q.mode === "ready") ? null : heardOf(q), words, close = "换一套读牌程序来估，同一个数会差两三个百分点；和真实对局里数出来的比，有时差得多，看“依据”。前后两名只差一点的，当成一样就行。", many = "他可以同时听好几种，每种各看各的，加起来会超过 100%。", proof = fills && checked(q.mode, q.sit);
+    proof = proof && "准不准，拿题库里这种题的真结果查过：" + proof + "。";
+    /* 四种里恰好一种：放回牌桌单看每一种，数出来的是多少。依据收着的时候不写 */
+    var raw = (q.mode === "held" || q.mode === "four") && item.why && !shutWords(item) ? optionsOf(q).map(function (code) { var list = cluesOf(item, code); return list.length ? nameIn(q, code) + " " + odd(list[list.length - 1].p) : ""; }).filter(Boolean).join("、") : ""; if (raw) raw = q.mode === "four" ? "这一题单看每一张，数出来的是 " + raw + (riichi ? "" : "（他真听牌的时候）") + "。" : "放回牌桌，单看每一种，数出来的是 " + raw + "。";
     var about = {
-      yaku: ["题目告诉了您他已经听牌，牌桌上不知道。", "一手牌可以有好几个役，每个役各看各的，加起来不是 100%。"], flush: ["题目问的就是真还是假，两个数加起来是 100%。"],
-      held: ["题目告诉了您四种里恰好一种在他手里，四个数加起来就是 100%。牌桌上没有这个前提：他可以同时有好几种，也可以一种都没有。"], heldfill: ["这一刻他暗手里有这种牌的机会，拿到牌桌上一样看。", "他手里不止一种牌，每种各看各的，加起来不是 100%。"],
+      yaku: ["题目告诉了您他已经听牌。牌桌上他要是还没听，手牌还会变，带不带这个役就说不准。", "听好几种牌的，荣和其中一种时带这个役，就算有。一手牌可以有好几个役，每个役各看各的，加起来不是 100%。“其他”是这些役一个都没有，只是形式听牌。"], flush: ["题目问的就是真还是假，两个数加起来是 100%。"],
+      held: ["题目告诉了您四种里恰好一种在他手里，四个数加起来就是 100%。牌桌上没有这个前提：他可以同时有好几种，也可以一种都没有。", raw], heldfill: ["这一刻他暗手里有这种牌的机会，拿到牌桌上一样看。", "他手里不止一种牌，每种各看各的，加起来不是 100%。"],
       wall: ["说的是哪一种剩得最多，不是剩几枚。四个数加起来是 100%。"], value: ["题目告诉了您正好是四个金额里的一个，四个数加起来就是 100%。牌桌上还有别的金额。"], valuefill: ["他听牌、这张又打给他荣和了，正好收这么多的机会。所有点数加起来是 100%。"],
     }[q.mode];
-    if (about) return h("details", { class: "read" }, h("summary", {}, "这个数怎么读？"), about.concat(close).map(function (x) { return h("p", {}, x); }));
-    if (fills && riichi) words = ["估的就是铳率：这一刻把这张打出去，被他荣和的机会。只算他一家，别家另算。", proof];
-    else if (fills) words = [like.sure ? "题目告诉了您他已经听牌。" + like.words + "，所以拿到牌桌上也一样看。" : "题目告诉了您他已经听牌，牌桌上不知道，所以牌桌上的铳率比这里低。" + like.words + "；眼前这一家像不像听牌，还要看他打的是什么牌。", proof];
-    else if (q.mode === "four") words = ["不能当铳率看。题目告诉了您四张里恰好一张是铳牌，四个数加起来就是 100%，所以比牌桌上高：放回牌桌，平均只有这个数的四五成，写着 50% 的，就是 20% 到 25%。" + (riichi ? "" : like.sure ? like.words + "，不用再打折。" : "牌桌上您也不知道他听没听：" + like.words + "，所以还要更低。")];
+    if (about) return h("details", { class: "read" }, h("summary", {}, "这个数怎么读？"), about.concat(close).filter(Boolean).map(function (x) { return h("p", {}, x); }));
+    if (fills && riichi) words = ["估的就是铳率：这一刻把这张打出去，被他荣和的机会。只算他一家，别家另算。", many, proof];
+    else if (fills) words = [like.sure ? "题目告诉了您他已经听牌。" + like.words + "，所以拿到牌桌上也一样看。" : "题目告诉了您他已经听牌，牌桌上不知道，所以牌桌上的铳率比这里低。" + like.words + "；眼前这一家像不像听牌，还要看他打的是什么牌。", many, proof];
+    else if (q.mode === "four") words = ["不能当铳率看。题目告诉了您四张里恰好一张是铳牌，四个数加起来就是 100%，所以比牌桌上高：放回牌桌，平均只有这个数的四五成" + (raw ? "。" + raw : "，写着 50% 的，就是 20% 到 25%。") + (riichi ? "" : like.sure ? like.words + "，不用再打折。" : "牌桌上您也不知道他听没听：" + like.words + "，所以还要更低。")];
     else if (q.mode === "who") words = ["题目告诉了您两家里恰好一家听牌，两个数加起来就是 100%。牌桌上没有这个前提，也可能两家都听了，或者都没听。"];
-    else words = [(isSteps(q) ? "这些题里真听牌的" + (fact("tenpai") ? "只占 " + percent(fact("tenpai")) : "不多") + "，牌桌上不是：" : "这些题里听和没听大约各一半，牌桌上不是：") + like.words + "。拿到牌桌上，要把这一点算进去。"];
+    else if (isSteps(q) && Y) words = [stepsRead(item, like)];
+    else words = ["这些题里听和没听大约各一半，牌桌上不是：" + like.words + "。拿到牌桌上，要把这一点算进去。"];
     if (fills || q.mode === "four") words.push(close);
     return h("details", { class: "read" }, h("summary", {}, fills && riichi ? "可以当铳率看吗？可以" : fills ? "这是他听牌时的铳率，怎么读？" : q.mode === "four" ? "比实战的铳率高，怎么读？" : "这个数怎么读？"), words.filter(Boolean).map(function (x) { return h("p", {}, x); }));
   }
   function showRanks() { var el = document.querySelector("#ask .ranks.alone"); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
   function ranksEl(q, item) {
     if (!item.chances || !item.a) return null;
-    var list = item.chances.list, more = item.chances.more, fills = isLong(q), words = !isTiles(q.mode), name = CHANCE[q.mode], top = list[0][1], mine = item.passed ? [] : [].concat(item.mine), theirs = [].concat(item.a.machine), right = [].concat(item.a.right), told = {};
-    function gap(rank, i) { var say = !fills ? "" : !rank ? "没有机会的" : i >= C.TOP ? "排在后面的" : ""; if (!say || told[say]) return null; told[say] = true; return h("li", { class: "gap" }, say); }
+    var list = item.chances.list, more = item.chances.more, fills = isLong(q), words = !isTiles(q.mode), name = CHANCE[q.mode], top = list[0][1], mine = item.passed ? [] : [].concat(item.mine), theirs = [].concat(item.a.machine), right = [].concat(item.a.right), told = {}, asks = Boolean(Y && item.why) && list.some(function (x) { return cluesOf(item, x[0]).length; }); /* 有依据可看的，才能点 */
+    function gap(rank, i) { var say = !fills ? "" : !rank ? "没有机会的" : i < C.TOP ? "" : rank <= C.TOP ? "并列第 " + rank + " 的" : "排在后面的"; if (!say || told[say]) return null; told[say] = true; return h("li", { class: "gap" }, say); }
     function row(x, i) {
       var code = x[0], rank = x[2], yours = mine.indexOf(code) >= 0, hit = right.indexOf(code) >= 0;
-      return [gap(rank, i), h("li", { class: "rank" + (yours ? " mine" : "") + (hit ? " hit" : "") + (item.why ? " ask-why" : ""), on: item.why ? { click: function () { showWhy(q, item, code); } } : null }, h("i", { style: "width:" + (top ? Math.round(1000 * x[1] / top) / 10 : 0) + "%" }), words && !fills ? null : h("small", {}, rank ? String(rank) : "–"),
+      return [gap(rank, i), h("li", { class: "rank" + (yours ? " mine" : "") + (hit ? " hit" : "") + (asks ? " ask-why" : ""), on: asks ? { click: function () { showWhy(q, item, code); } } : null }, h("i", { style: "width:" + (top ? Math.round(1000 * x[1] / top) / 10 : 0) + "%" }), words && !fills ? null : h("small", {}, rank ? String(rank) : "–"),
         words ? h("span", { class: "face" }, q.mode === "who" ? relName(q, code) : textOf(q, code)[0]) : tile(code, "", cn(code)),
         h("span", { class: "tags" }, hit ? h("span", { class: "tag hit" }, name[2]) : null, yours ? h("span", { class: "tag" }, "您") : null, theirs.indexOf(code) >= 0 ? h("span", { class: "tag machine" }, "机器队") : null), h("b", {}, saidOf(x)))];
     }
-    return h("div", { class: "ranks" + (fills || item.passed ? " alone" : " odds") }, fills ? h("h4", {}, name[0], h("small", {}, "从高到低" + (more || list.length > C.TOP ? "，前 " + C.TOP + " 个" : ""))) : h("small", {}, "照场上的线索，" + (q.mode === "ready" && !isSteps(q) ? "听了没有，各有多大机会" : name[0])),
-      h("ol", {}, list.map(row)), item.why && !shutWords(item) ? h("small", { class: "rest" }, "点一行，看它的依据。") : null, readEl(q, list[0]), more ? h("small", { class: "rest" }, "另有 " + more + " " + (isTiles(q.mode) ? "种牌" : name[3]) + "没有列出来，机会都不比前 " + C.TOP + " 个大。") : null,
-      q.mode === "multi" ? h("small", { class: "rest" }, "机器队挑的是平均得分最高的搭配，看哪几张能凑成一组待牌，不一定是最靠前的几张。") : null);
+    return h("div", { class: "ranks" + (fills || item.passed ? " alone" : " odds") }, fills ? h("h4", {}, name[0], h("small", {}, "机器队估的，从高到低" + (more || list.length > C.TOP ? "，前 " + C.TOP + " 个" : ""))) : h("small", {}, "机器队照场上的线索估：" + (q.mode === "ready" && !isSteps(q) ? "听了没有，各有多大机会" : name[0])),
+      h("ol", {}, list.map(row)), asks && !shutWords(item) ? h("small", { class: "rest" }, "点一行，看它的依据。") : null, readEl(q, item), more ? h("small", { class: "rest" }, "另有 " + more + " " + (isTiles(q.mode) ? "种牌" : name[3]) + "也有机会，" + (more > 1 ? "都" : "") + "不比前 " + C.TOP + " 个大，没有列出来" + (optionsOf(q).length > more + list.filter(function (x) { return optionsOf(q).indexOf(x[0]) >= 0; }).length ? "；别的机会都是 0" : "") + "。") : null,
+      q.mode === "multi" ? h("small", { class: "rest" }, "机器队挑的是平均得分最高的搭配：选中了得几分、选错了扣几分，合在一起算，不一定是最靠前的几张。") : null);
   }
   /* ---------- 依据 ---------- */
   /* 每个选项的百分比从哪来：先看它是哪一类，再一条一条加线索，每加一条都写真实对局里一模一样的出现过几次、中了几次。数由服务器给（答完才给），话由 arena-why.js 照题面说，这里只摆出来。
      最后一行是机器队。数出来的和机器队说的不是一回事：一个是数的，一个是它把整条牌河连起来读的，差得远的地方照实写 */
   /* 一类线索叫什么：一轮打完，数一数拉开差距的是哪几类 */
-  var CLUES = { cls: "筋和牌的种类", kind: "牌的种类", left: "还剩几枚没见到", comb: "壁和剩余枚数", kan: "壁和剩余枚数", around: "壁和剩余枚数", broke: "旁边的牌他自己打过没有", broke2: "旁边的牌他自己打过没有", behind: "旁边的牌他自己打过没有", beside: "旁边的牌他自己打过没有", beyond: "旁边的牌他自己打过没有", same: "他自己打过它没有", decl: "宣言牌", cut1: "最后几张手切", cut2: "最后几张手切", kind1: "最后几张手切", kind2: "最后几张手切", suji: "筋是谁打出来的", suit: "这门花色他打过几张", lines: "没排除的筋还剩几条", good: "没排除的筋还剩几条", dora: "宝牌", shown: "宝牌", dleft: "宝牌", rleft: "宝牌", threw: "宝牌", turn: "他打了多少张", hons: "字牌他打过几张", honlast: "字牌他打过几张", span: "间四间", calls: "副露了几次、碰还是吃", pons: "副露了几次、碰还是吃", since: "什么时候副露的", begin: "什么时候副露的", hcut: "吃碰以后手切过几次", fan: "役从哪来", fit: "役从哪来", yk: "役从哪来", tri: "役从哪来", run: "役从哪来", base: "看得见的翻数", flush: "染手的迹象", incut: "染手的迹象", offlast: "染手的迹象", offmid: "染手的迹象", inlast: "染手的迹象", nsuit: "染手的迹象", honp: "染手的迹象", tsuit: "染手的迹象", col: "染手的迹象", pass: "他没和、没吃、没碰的牌", pass3: "他没和、没吃、没碰的牌", meld: "副露里用掉的牌", use: "副露里用掉的牌", after: "吃碰以后马上打的牌", still: "手切以后摸切了几张", mid: "三到七他打过几张", deal: "亲家还是子家", tile: "打的是什么牌", by: "几家打过它", early: "几家打过它", side: "几家打过它旁边的", two: "几家打过它旁边的", reach: "几家立直", mine: "您自己手里有几张" };
+  var CLUES = { yaku: "这个役平常有多少", cls: "筋和牌的种类", kind: "牌的种类", left: "还剩几枚没见到", comb: "壁和剩余枚数", kan: "壁和剩余枚数", around: "壁和剩余枚数", broke: "旁边的牌他自己打过没有", broke2: "旁边的牌他自己打过没有", behind: "旁边的牌他自己打过没有", beside: "旁边的牌他自己打过没有", beyond: "旁边的牌他自己打过没有", same: "他自己打过它没有", decl: "宣言牌", cut1: "最后几张手切", cut2: "最后几张手切", kind1: "最后几张手切", kind2: "最后几张手切", suji: "筋是谁打出来的", suit: "这门花色他打过几张", lines: "没排除的筋还剩几条", good: "没排除的筋还剩几条", dora: "宝牌", shown: "宝牌", dleft: "宝牌", rleft: "宝牌", threw: "宝牌", turn: "他打了多少张", hons: "字牌他打过几张", honlast: "字牌他打过几张", span: "间四间", calls: "副露了几次、碰还是吃", pons: "副露了几次、碰还是吃", since: "什么时候副露的", begin: "什么时候副露的", hcut: "吃碰以后手切过几次", fan: "役从哪来", fit: "役从哪来", yk: "役从哪来", tri: "役从哪来", run: "役从哪来", base: "看得见的翻数", flush: "染手的迹象", incut: "染手的迹象", offlast: "染手的迹象", offmid: "染手的迹象", inlast: "染手的迹象", nsuit: "染手的迹象", honp: "染手的迹象", tsuit: "染手的迹象", col: "染手的迹象", pass: "他没和、没吃、没碰的牌", pass3: "他没和、没吃、没碰的牌", meld: "副露里用掉的牌", use: "副露里用掉的牌", after: "吃碰以后马上打的牌", still: "手切以后摸切了几张", mid: "三到七他打过几张", deal: "亲家还是子家", tile: "打的是什么牌", by: "几家打过它", early: "几家打过它", side: "几家打过它旁边的", two: "几家打过它旁边的", reach: "几家立直", mine: "您自己手里有几张" };
   function manyOf(n) { return n >= 100000 ? Math.round(n / 1000) / 10 + " 万次" : n + " 次"; }
+  /* 出现几次、中了几次，写成几万的取过整。拿写出来的两个数一除，要和旁边的百分比对得上；对不上的就写全，不取整 */
+  function countsOf(n, got, shown) {
+    function kept(x) { return x >= 100000 ? 1000 * Math.round(x / 1000) : x; }
+    return odd(kept(got) / kept(n)) === shown ? [manyOf(n), manyOf(got)] : [n + " 次", got + " 次"];
+  }
+  /* 数的是哪样的局面 */
+  var WHERE = { ron_riichi: "对着立直家，这一类牌", ron_open: "对着听牌的副露家，这一类牌", hold_riichi: "看立直家的手牌，这一类牌", hold_open: "看副露家的手牌，这一类牌", ready: "打过八张以上的副露家，这一类", flush: "看着像染手的副露家，这一类", yaku: "这一类", price: "副露家荣和的时候，这一类", wall_riichi: "有一家立直的时候，这一类牌", wall_open: "没有人立直的时候，这一类牌" };
   function optionsOf(q) { return C.openOf(q); }
   /* 一步的 [线索, 出现几次, 各样结果几次…]，对这个选项来说中了几次。山存量看的是平均还有几枚在山里 */
   function gotIn(q, code, x) { return q.mode === "ready" ? x[2 + q.options.indexOf(code)] || 0 : q.mode === "flush" ? (code === "yes" ? x[3] || 0 : x[2]) : q.mode === "value" || q.mode === "valuefill" ? x[2 + Y.cellOf(q, code)] || 0 : q.mode === "who" ? x[2] : x[3] || 0; }
   function meanIn(x) { return x.slice(2).reduce(function (sum, n, i) { return sum + i * n; }, 0) / x[1]; }
-  /* 打点数的是十四种常见的点数，别的（点数表里没有的、少见的）没有数过，就没有依据 */
-  function uncounted(q, code) { return C.onDial(q.mode) && Y.cellOf(q, code) < 0; }
+  /* 打点数的是十四种常见的点数，别的（点数表里没有的、少见的，早先分四档的旧题）没有数过，就没有依据 */
+  function uncounted(q, code) { return (q.mode === "value" || C.onDial(q.mode)) && Y.cellOf(q, code) < 0; }
+  function factsOf(item, code) { var q = item.q, box = item.known = item.known || {}, key = Y.oneRow(q) ? "" : code; return box[key] || (box[key] = Y.facts(q, code)); }
   function cluesOf(item, code) {
     var q = item.q; if (uncounted(q, code)) return [];
-    var box = item.clues = item.clues || {}, key = Y.oneRow(q) ? "" : code, list = item.why && item.why.steps[key], order = Y.ORDER[Y.poolOf(q)], facts;
+    var list = item.why && item.why.steps[Y.oneRow(q) ? "" : code], order = Y.ORDER[Y.poolOf(q)], facts, wind = q.mode === "yaku" && code === "seat";
     if (!list) return [];
-    if (!box[key]) { facts = Y.facts(q, code); box[key] = list.map(function (x, i) { var name = order[x[0]], f = facts[name]; return { name: name, say: !i && q.mode === "yaku" ? "副露家听牌的时候，" + (code === "none" ? "一个役都没有、只是形式听牌的" : "有" + textOf(q, code)[0] + "的") : f.say, on: f.on, note: f.note, band: f.band, x: x }; }); }
-    return box[key].map(function (c) { return { name: c.name, say: c.say, on: c.on, note: c.note + (c.name === "cls" ? letPass(q, item, code, c.say) : ""), band: c.band, x: c.x, n: c.x[1], got: gotIn(q, code, c.x), p: q.mode === "wall" ? meanIn(c.x) : gotIn(q, code, c.x) / c.x[1] }; });
+    facts = factsOf(item, code);
+    return list.map(function (x, i) {
+      var name = order[x[0]], f = facts[name], first = !i && q.mode === "yaku";
+      /* 前面已经说定那一张是吃碰以后马上打的，就不会再有平常的手切 */
+      var fixed = list.slice(0, i).some(function (y) { var n = order[y[0]], l = facts[n].l; return (n === "since" && l === 0 && name !== "kind2") || (n === "hcut" && l === (name === "kind2" ? 1 : 0)); });
+      return { name: name, say: first ? "没碰役牌的副露家听牌的时候，" + (code === "none" ? "一个役都没有、只是形式听牌的" : "带" + (wind ? "自风" : textOf(q, code)[0]) + "的") : f.say, on: f.on, note: (fixed ? f.note.replace("；平常的手切同样在这一档里", "") : f.note) + (name === "cls" ? letPass(q, item, code, f.say) : ""), band: first && wind ? "连风也算自风" : f.band, x: x, n: x[1], got: gotIn(q, code, x), p: q.mode === "wall" ? meanIn(x) : gotIn(q, code, x) / x[1] };
+    });
   }
   /* 筋是别家打过、他没和来的，开牌一看他真的听着那一张：没有役，或者他放过了 */
   function letPass(q, item, code, say) {
     var ron = item.a && isWaits(q) ? item.a.ron[String(q.target[0])] || [] : [], far = [-3, 3].map(function (d) { return Number(code[0]) + d + code[1]; }).filter(function (c) { return ron.indexOf(c) >= 0 && say.indexOf(cn(c) + " ") >= 0 && /他没和|立直以后/.test(say); });
     return far.length ? "开牌看得到：他听着 " + far.map(cn).join("、") + "，那时候没有和。" : "";
   }
+  /* 几个里恰好一个是对的，怎么从单看每一个的数，算到写着的占几成。铳牌、手里有没有、听没听牌，几样可以同时有，所以不是加起来再除，比的是“只有这一个，别的都没有”；四个金额只会有一个，加起来除就行 */
+  function onlyOne(q) { return { four: "照“只有这张是铳牌、另外三张都不是”来比", held: "照“他只有这一种、另外三种都没有”来比", who: "照“这一家听了、另一家没听”来比" }[q.mode] || "折成合起来 100%"; }
   function rateSay(q, p) { return q.mode === "wall" ? p.toFixed(1) + " 枚" : odd(p); }
   /* 中了，在这种题里怎么说 */
   function hitSay(q, code) { return { four: "打出去会铳的", single: "打出去会铳的", multi: "打出去会铳的", held: "他真有的", heldfill: "他真有的", yaku: "真有这个役的", who: "真的听牌的", ready: "真的是" + (q.mode === "ready" ? textOf(q, code)[0] : ""), flush: "是" + (code === "yes" ? "真的" : "假的"), value: "正好 " + code + " 点", valuefill: "正好 " + code + " 点" }[q.mode]; }
   function faceOf(q, code) { return q.mode === "who" ? h("span", {}, relName(q, code)) : isTiles(q.mode) ? tile(code, "", cn(code)) : h("span", {}, textOf(q, code)[0]); }
-  function nameIn(q, code) { return q.mode === "who" ? relName(q, code) : isTiles(q.mode) ? cn(code) : textOf(q, code)[0]; }
+  function nameIn(q, code) { return q.mode === "who" ? relName(q, code) : isTiles(q.mode) ? (code === "7z" ? "红中" : cn(code)) : textOf(q, code)[0]; } /* 夹在话里的“中”会看成“中了” */
   /* 真假染手的两个选项叫“真的”“假的”，夹在话里要加引号，不然会当成平常说的“真的” */
   function quoted(q, code) { return q.mode === "flush" ? "“" + nameIn(q, code) + "”" : nameIn(q, code); }
   /* 说的是桌上哪几张牌，就把它们点亮 */
   function glow(list) { Array.prototype.forEach.call(document.querySelectorAll(".scene [data-ev]"), function (el) { el.classList.toggle("is-key", list.indexOf(Number(el.getAttribute("data-ev"))) >= 0); }); }
-  function gleam(on) { return { mouseenter: function () { glow(on); }, mouseleave: function () { glow([]); }, focus: function () { glow(on); }, blur: function () { glow([]); }, click: function () { glow(on); } }; }
+  /* 鼠标指着就亮，移开就灭；手指点的没有“移开”，点了就一直亮着，点别的才换 */
+  var MOUSE = !window.matchMedia || window.matchMedia("(hover: hover)").matches;
+  function gleam(on) {
+    function out() { if (MOUSE) glow([]); }
+    return { mouseenter: function () { glow(on); }, mouseleave: out, focus: function () { glow(on); }, blur: out, click: function (event) { var box = event.target.closest(".to-table"); if (!box) { glow(on); lead(on, event.target.closest("li")); } } };
+  }
+  /* 亮了也看不见的两种时候：手机上牌桌在上面老远；牌桌正停在前面某一步，说到的牌还没打出来。这时候在点的那一条下面给一个按钮，带到牌桌那里，看完再带回来 */
+  function lead(on, li) {
+    var old = document.querySelector("#ask .to-table"), scene = document.querySelector(".scene"), early = on.some(function (ev) { return ev >= cursor; }), box = scene && scene.getBoundingClientRect ? scene.getBoundingClientRect() : null, away = Boolean(box) && (box.bottom < 120 || box.top > window.innerHeight - 120), stop = cursor;
+    if (old) old.remove();
+    if (!li) return;
+    function back() { return h("button", { type: "button", class: "to-table back", on: { click: function () { glow([]); seek(paused); } } }, "看完了，牌桌回到第 " + paused + " 步"); }
+    var go = h("button", { type: "button", class: "to-table", on: { click: function () {
+      if (early) { cursor = round.items[at].q.ev.length; drawTable(); paused = stop; }
+      glow(on); go.remove(); if (paused !== null) li.append(back());
+      if (away) { scene.scrollIntoView({ block: "start", behavior: "smooth" }); wayBack(li); }
+    } } }, early ? "牌桌停在第 " + stop + " 步，后面的还没打出来。回到最后一步看" : "去上面的牌桌看 ↑");
+    if (on.length && (early || away)) li.append(go); else if (paused !== null) li.append(back());
+  }
+  /* 从牌桌回到刚才点的那一条。自己翻回去了，或者换了一题，这个按钮就收起来 */
+  function wayBack(li) {
+    var old = $("wayBack"), button = h("button", { type: "button", id: "wayBack", class: "way-back", on: { click: function () { button.remove(); li.scrollIntoView({ block: "center", behavior: "smooth" }); } } }, "↓ 回到刚才那一条"), left = false;
+    if (old) old.remove();
+    $("play").append(button);
+    button.check = function () { var r = li.getBoundingClientRect(), seen = r.bottom > 0 && r.top < window.innerHeight; if (!seen) left = true; else if (left) button.remove(); };
+  }
+  window.addEventListener("scroll", function () { var button = $("wayBack"); if (button && button.check) button.check(); }, { passive: true });
   /* 他打过的第 j 张，是第几件事 */
   function cutAt(q, seat, j) { var n = -1, i; for (i = 0; i < q.ev.length; i += 1) if (q.ev[i][0] === "d" && q.ev[i][1] === seat) { n += 1; if (n === j) return i; } return -1; }
-  /* 机器队最看重他打过的哪几张：换成一张没用的字牌（或者把手切改成摸切），这个选项剩几成 */
+  /* 影响最大的几张：把他打过的一张换成没用的字牌（或者把手切当成摸切），让机器队里的一个读牌模型重读一遍，这个选项是几成。
+     同一张牌写一行，照差多少排。只写换了会是多少，不写“推高”“压低”：换法不一样，同一张牌会一个高一个低，看着像打架 */
   function keysEl(q, item, code) {
-    var seat = q.mode === "who" ? Number(code) : q.target[0], now = rowOf(item, code), list = now && (item.why.keys[code] || []).filter(function (x) { return odd(x[2]) !== saidOf(now); }); /* 换掉以后写出来还是同一个数的，不列：说“只有 2%”，现在也是 2%，看不出差在哪 */
-    if (!list || !list.length) return null;
-    return h("div", { class: "keys" }, h("p", {}, "他打过的牌里，换掉哪张，估的机会变得最多", h("small", {}, "让机器队的读牌模型一张一张换掉重读，估出来的")), h("ul", {}, list.map(function (x) {
-      var at = cutAt(q, seat, x[0]), e = q.ev[at], up = x[2] < now[1];
-      return h("li", { tabindex: "0", on: gleam([at]) }, tile(e[2], e[3] ? "tsumogiri" : "", cn(e[2])), h("span", {}, "第 " + (x[0] + 1) + " 张，" + (e[3] ? "摸切" : "手切") + (x[1] ? "。要是这张是摸切，" : "。换成一张没用的字牌，") + nameIn(q, code) + "大约" + (up ? "只有 " : "有 ") + odd(x[2])), h("em", { class: up ? "up" : "down" }, up ? "推高了" : "压低了"));
+    var seat = q.mode === "who" ? Number(code) : q.target[0], now = rowOf(item, code), by = {}, list;
+    if (!now) return null;
+    (item.why.keys[code] || []).forEach(function (x) { var to = odd(x[2]), gap = versus(to, saidOf(now)); if (to === saidOf(now)) return; /* 换掉以后写出来还是同一个数的，不列 */ (by[x[0]] = by[x[0]] || { cut: x[0], most: 0, ways: [] }).ways.push({ drawn: x[1], to: to, gap: gap }); by[x[0]].most = Math.max(by[x[0]].most, Math.abs(gap.d)); });
+    list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (x, y) { return y.most - x.most; });
+    if (!list.length) return null;
+    return h("div", { class: "keys" }, h("p", {}, (q.mode === "who" ? relName(q, code) : "他") + "打过的牌里，影响最大的几张", h("small", {}, "一张一张换掉，让机器队里的一个读牌模型重读，看" + nameIn(q, code) + (q.mode === "who" ? "听牌" : "") + "的机会变成多少。现在是 " + saidOf(now))), h("ul", {}, list.map(function (x) {
+      var at = cutAt(q, seat, x.cut), e = q.ev[at];
+      return h("li", { tabindex: "0", on: gleam([at]) }, tile(e[2], e[3] ? "tsumogiri" : "", cn(e[2])), h("span", {}, "第 " + (x.cut + 1) + " 张，" + (e[3] ? "摸切" : "手切") + "。" + x.ways.sort(function (y, z) { return y.drawn - z.drawn; }).map(function (y) { return (y.drawn ? "牌不换，只当它是摸切" : "换成一张没用的字牌") + "，大约 " + y.to + tight("（" + (y.gap.d > 0 ? "高 " : "低 ") + y.gap.say + "）"); }).join("；") + "。"));
     })));
   }
   /* 您选的和机器队选的，差在哪。先摆两边各自的数：数出来的、机器队说的；再写把数往两边拉得最多的几步，往哪边的都写。
      只写机器队那边升的、您那边降的，等于替机器队说话：数出来明明偏向您选的，也写不出来 */
   function countedOf(q, item) { return Y.shares(q, optionsOf(q), function (i) { var list = item.why.steps[Y.oneRow(q) ? "" : optionsOf(q)[i]]; return list && list[list.length - 1]; }, item.team, function (code) { return ruled(item, code); }); }
   function logit(p) { p = Math.min(0.999, Math.max(0.0005, p)); return Math.log(p / (1 - p)); }
-  /* 数出来的偏向哪边：1 偏向头一个，-1 偏向后一个，0 是差不多。差不到 1 个百分点，或者差不到 5 个百分点、比例也接近的，才叫差不多 */
-  function leanOf(a, b) { var ratio = Math.log((a + 0.005) / (b + 0.005)), far = Math.abs(a - b); return far < 0.01 || (far < 0.05 && Math.abs(ratio) < 0.25) ? 0 : a > b ? 1 : -1; }
-  function gapOf(item, a, b) {
-    var q = item.q, x = cluesOf(item, a), y = cluesOf(item, b), all, open = optionsOf(q), steps = [], ra, rb;
-    if (!x.length || !y.length) return null;
-    all = countedOf(q, item); ra = all[open.indexOf(a)] || 0; rb = all[open.indexOf(b)] || 0;
-    function add(d, name, say) { if (Math.abs(d) > 0.12) steps.push({ d: d, name: name, say: say }); }
-    function moved(c, i, list) { return odd(list[i - 1].p) + " → " + odd(c.p); }
-    if (Y.oneRow(q)) x.forEach(function (c, i) { if (i) add(logit(c.p) - logit(y[i].p) - logit(x[i - 1].p) + logit(y[i - 1].p), c.name, c.say + "：" + nameIn(q, a) + " " + moved(c, i, x) + "，" + nameIn(q, b) + " " + moved(y[i], i, y)); });
-    else if (q.mode !== "wall") { /* 山存量的每一步是还剩几枚，不是几成，只比最后的数 */
-      add(logit(x[0].p) - logit(y[0].p), x[0].name, "起步：" + x[0].say + " " + odd(x[0].p) + "，" + y[0].say + " " + odd(y[0].p));
-      var both = {};
-      x.forEach(function (c, i) {
-        var j = i ? y.findIndex(function (z, n) { return n && z.name === c.name && z.say === c.say; }) : 0, d = i ? logit(c.p) - logit(x[i - 1].p) : 0;
-        if (j > 0) { both[j] = true; add(d - logit(y[j].p) + logit(y[j - 1].p), c.name, c.say + "：" + nameIn(q, a) + " " + moved(c, i, x) + "，" + nameIn(q, b) + " " + moved(y[j], j, y)); } else if (i) add(d, c.name, nameIn(q, a) + "，" + c.say + "：" + moved(c, i, x));
-      });
-      y.forEach(function (c, i) { if (i && !both[i]) add(logit(y[i - 1].p) - logit(c.p), c.name, nameIn(q, b) + "，" + c.say + "：" + moved(c, i, y)); });
-    }
-    steps.sort(function (p, r) { return Math.abs(r.d) - Math.abs(p.d); });
-    return { a: ra, b: rb, lean: leanOf(ra, rb), to: steps.filter(function (s) { return s.d > 0; }).slice(0, 2), from: steps.filter(function (s) { return s.d < 0; }).slice(0, 2) };
+  /* 一步把数往哪边拉，只照写出来的前后两个数看。list 是 [前, 后]，一对或者两对；side：1 是头一个，-1 是后一个，0 是看不出；d 是拉开了几个百分点；alike 是差得不少、可是分不出谁占便宜。
+     两边一起涨、一起跌的，涨几个百分点、涨几倍，两样都要是它多：6% → 9% 和 19% → 29%，两边都涨了一半，谁也没有多占便宜。
+     拉开不到 3 个百分点、也不到一半的，太小，不算 */
+  function pullOf(list) {
+    var n = list.map(function (x) { var from = sizeOf(x[0]), to = sizeOf(x[1]); return [to - from, Math.log((to + 0.5) / (from + 0.5))]; }), two = n.length > 1, d = round1(n[0][0] - (two ? n[1][0] : 0)), r = n[0][1] - (two ? n[1][1] : 0), alike = two && n[0][0] * n[1][0] > 0;
+    var even = alike && (d * r <= 0 || Math.abs(r) < 0.1), small = Math.abs(d) <= NEAR && Math.abs(r) < 0.4;
+    return { d: Math.abs(d), alike: even && Math.abs(d) > NEAR, side: !d || even || small ? 0 : d > 0 ? 1 : -1 };
   }
-  /* 差几个百分点：照上面表里写出来的两个数减，不然写着 41% 和 19%，这里却说差 23 */
-  function apartOf(g) { var low = Math.min(g.a, g.b), n = low > 0 && low < 0.01 ? Math.round(100 * Math.abs(g.a - g.b)) : Math.abs(Math.round(100 * g.a) - Math.round(100 * g.b)); return n < 1 ? "不到 1 个百分点" : n + " 个百分点"; }
+  function gapOf(item, a, b) {
+    var q = item.q, x = cluesOf(item, a), y = cluesOf(item, b), all, open = optionsOf(q), steps = [], ra, rb, far, one = Y.oneRow(q), met = {}, shared = 0, alike = 0;
+    if (!x.length || !y.length) return null;
+    all = countedOf(q, item); ra = all[open.indexOf(a)] || 0; rb = all[open.indexOf(b)] || 0; far = versus(odd(ra), odd(rb));
+    /* 写进来的一步：d 是拉开几个百分点，用来挑差得最多的几条；at 是第几步，写的时候照先后排。flip：只有后一个选项数到的 */
+    function add(list, at, name, say, flip) { var p = pullOf(list), side = flip ? -p.side : p.side; if (p.alike) alike += 1; if (side) steps.push({ d: p.d, side: side, at: at, name: name, say: typeof say === "string" ? say : say(side) }); }
+    function pair(list, i) { return [odd(list[i - 1].p), odd(list[i].p)]; }
+    /* 先写谁从几成到几成。两边都数的，没有动的那一边也写明 */
+    function moved(rows) { return rows.map(function (r) { var z = pair(r[1], r[2]); return quoted(q, r[0]) + " " + (z[0] === z[1] ? z[0] + " 没变" : z.join(" → ")); }).join("，") + "："; }
+    /* 两边归在同一档的线索，只有一边数到了的，说的是两边一样的事，不能算它们的差别：不列，另外写一声 */
+    function level(code, c) { var f = factsOf(item, code)[c.name]; return f ? f.l : -1; }
+    function same(c) { return level(a, c) === level(b, c); }
+    /* 话说得比数的那一档窄的，把那一档也写出来：涨跌是那一档的，不只是这一句的 */
+    function full(c) { return c.say + (c.band ? "（同一档：" + c.band + "）" : ""); }
+    /* 两边各一句：一样的写一句；只有牌名不一样的，也写一句，两张并排（“1索、2索 不是筒子”）；别的各写各的，话里没有牌名的前面加上 */
+    function words(c, d) {
+      var m = isTiles(q.mode) ? cn(a) : "", n = m && cn(b), x = full(c), y = full(d);
+      if (x === y) return x;
+      if (m && x.indexOf(m) >= 0 && x.split(m).join("|") === y.split(n).join("|")) return x.split(m).join(m + "、" + n);
+      return (m && x.indexOf(m) >= 0 ? "" : quoted(q, a) + "，") + x + "；" + (n && y.indexOf(n) >= 0 ? "" : quoted(q, b) + "，") + y;
+    }
+    if (q.mode !== "wall") { /* 山存量的每一步是还剩几枚，不是几成，只比最后的数 */
+      add([[odd(y[0].p), odd(x[0].p)]], 0, x[0].name, "起步 " + quoted(q, a) + " " + odd(x[0].p) + "，" + quoted(q, b) + " " + odd(y[0].p) + "：" + (q.mode === "yaku" ? "没碰役牌的副露家听牌的时候，带这个役的" : isTiles(q.mode) ? (x[0].band || x[0].say) + "；" + (y[0].band || y[0].say) : words(x[0], y[0])));
+      x.forEach(function (c, i) {
+        if (!i) return;
+        var j = one ? i : y.findIndex(function (z, n) { return n && z.name === c.name; }); /* 同一条线索两边都数了的，放在一行里比 */
+        if (j > 0) { met[j] = true; add([pair(x, i), pair(y, j)], Math.min(i, j), c.name, function (side) { return moved(q.mode === "flush" ? [side > 0 ? [a, x, i] : [b, y, j]] : [[a, x, i], [b, y, j]]) + words(c, y[j]); }); } /* 真的、假的加起来总是 100%，写一边就够了 */
+        else if (!same(c)) add([pair(x, i)], i, c.name, moved([[a, x, i]]) + full(c));
+        else if (pullOf([pair(x, i)]).side) shared += 1;
+      });
+      if (!one) y.forEach(function (c, i) { if (!i || met[i]) return; if (!same(c)) add([pair(y, i)], i, c.name, moved([[b, y, i]]) + full(c), true); else if (pullOf([pair(y, i)]).side) shared += 1; });
+    }
+    steps.sort(function (p, r) { return r.d - p.d || p.at - r.at; });
+    function some(side) { return steps.filter(function (s) { return s.side === side; }).slice(0, 2).sort(function (p, r) { return p.at - r.at; }); }
+    return { a: ra, b: rb, shared: shared, alike: alike, ends: [x, y].map(function (list) { var p = list[list.length - 1].p; return q.mode === "wall" ? p.toFixed(2) + " 枚" : odd(p); }), all: all, lean: far.near ? 0 : far.d > 0 ? 1 : -1, apart: far, to: some(1), from: some(-1), main: steps.filter(function (s) { return s.side > 0; })[0] };
+  }
+  /* 表里两行，各写一句，各照自己那一行的两个数说。只比了这两个，写明；几个选项里数出来最大的是别的，也写出来 */
   function gapEl(q, item) {
-    var mine = item.passed || q.mode === "multi" ? null : item.mine, theirs = item.a.machine, right = [].concat(item.a.right), g, me, it;
+    var mine = item.passed || q.mode === "multi" ? null : item.mine, theirs = item.a.machine, open = optionsOf(q), g, far, third, most, how = { single: "", heldfill: "", yaku: "", ready: "照这种题调过", flush: "照这种题调过", who: "两个合起来 100%", valuefill: "所有点数合起来 100%" }[q.mode]; if (how === undefined) how = "四个合起来 100%";
     if (!mine || mine === theirs || item.dead.length || whyNot(q, item, mine) || !cluesOf(item, mine).length || !cluesOf(item, theirs).length) return null;
     g = gapOf(item, theirs, mine); if (!g) return null;
-    me = right.indexOf(mine) >= 0; it = right.indexOf(theirs) >= 0;
-    function said(code) { var x = rowOf(item, code); return x ? saidOf(x) : odd(0); }
-    function group(list, code) { return list.length ? h("div", { class: "pull" }, h("b", {}, "偏向 " + quoted(q, code) + " 的"), h("ul", {}, list.map(function (x) { return h("li", {}, x.say); }))) : null; }
+    far = shortfall(item);
+    /* 另外的选项里，数出来最大的。单项填空的榜没有列全，只说列出来的里 */
+    third = open.length < 3 ? null : open.filter(function (code, i) { return code !== mine && code !== theirs && cluesOf(item, code).length && !whyNot(q, item, code) && sizeOf(odd(g.all[i])) >= Math.max(sizeOf(odd(g.a)), sizeOf(odd(g.b))); }).sort(function (x, y) { return g.all[open.indexOf(y)] - g.all[open.indexOf(x)]; })[0];
+    if (third) { most = odd(g.all[open.indexOf(third)]); third = (["single", "heldfill", "yaku"].indexOf(q.mode) >= 0 ? "列出来的里，" : "") + (sizeOf(most) > Math.max(sizeOf(odd(g.a)), sizeOf(odd(g.b))) ? "数出来最大的是另外的 " + nameIn(q, third) + "，" + most : "另外的 " + nameIn(q, third) + " 数出来一样大，也是 " + most) + "。"; }
+    function group(list, code) { return list.length ? h("div", { class: "pull" }, h("b", {}, "对 " + quoted(q, code) + " 有利的线索"), h("ul", {}, list.map(function (x) { return h("li", {}, x.say); }))) : null; }
+    var counted = !g.lean ? "数出来的差不多，只差 " + g.apart.say : "数出来的偏向" + (g.lean > 0 ? " " + quoted(q, theirs) : "您选的 " + quoted(q, mine)) + "，高 " + g.apart.say, also = g.lean ? "" : "也";
+    var team = tied(item) ? "机器队觉得一样大，选哪一个都是最好的" : item.odds.top ? "机器队" + also + "觉得差不多，您选的还高 " + far.say : far.near ? "机器队" + also + "觉得差不多，" + quoted(q, theirs) + " 只高 " + far.say : "机器队" + (g.lean > 0 ? "也" : "") + "偏向 " + quoted(q, theirs) + "，高 " + far.say + (g.lean < 0 ? "，和数出来的相反" : "");
     return h("div", { class: "gap-of" }, h("b", {}, "您选的 " + nameIn(q, mine) + "，机器队选的 " + nameIn(q, theirs)),
-      h("table", { class: "versus" }, h("thead", {}, h("tr", {}, ["", nameIn(q, mine), nameIn(q, theirs)].map(function (x) { return h("th", { scope: "col" }, x); }))), h("tbody", {}, [["数出来的", odd(g.b), odd(g.a)], ["机器队说的", said(mine), said(theirs)]].map(function (x) { return h("tr", {}, h("th", { scope: "row" }, x[0]), h("td", {}, x[1]), h("td", {}, x[2])); }))),
-      h("p", {}, (g.lean > 0 ? "数出来的和机器队一样，偏向 " + quoted(q, theirs) + "，高 " + apartOf(g) + "。" : g.lean < 0 ? "数出来的更偏向您选的 " + quoted(q, mine) + "，高 " + apartOf(g) + "；机器队更偏向 " + quoted(q, theirs) + "，两边看法不一样。" : "数出来的，两边差不多，只差 " + apartOf(g) + "；高低是机器队把整条牌河连起来看才分出来的。") + (me && it ? "这一题两个都对。" : me ? "这一题您对了，机器队看错了。" : it ? "这一题机器队对了。" : "这一题两个都没中。")),
-      group(g.to, theirs), group(g.from, mine));
+      h("table", { class: "versus" }, h("thead", {}, h("tr", {}, ["", nameIn(q, mine), nameIn(q, theirs)].map(function (x) { return h("th", { scope: "col" }, x); }))), h("tbody", {}, [["数出来的" + (how ? "（" + how + "）" : ""), odd(g.b), odd(g.a)], ["机器队估的", mineSaid(item), bestSaid(item)]].map(function (x) { return h("tr", {}, h("th", { scope: "row" }, x[0]), h("td", {}, x[1]), h("td", {}, x[2])); }))),
+      h("p", {}, tight((open.length > 2 ? "只比这两个，" : "") + counted + "；" + team + "。") + (third || "")),
+      group(g.to, theirs), group(g.from, mine), g.lean || g.to.length || g.from.length ? h("small", {}, endsSay(q, g, theirs, mine, how)) : null);
+  }
+  /* 列了哪几条，没有列的是为什么，全部加完是多少。写着的数不是表里那个数的，说清楚怎么变过去的 */
+  function endsSay(q, g, theirs, mine, how) {
+    var some = g.to.length || g.from.length, ends = quoted(q, theirs) + " " + g.ends[0] + "，" + quoted(q, mine) + " " + g.ends[1], left = [g.shared ? "两边都符合、只有一边数到了的" : "", g.alike ? "两边一起涨跌、分不出谁占便宜的" : ""].filter(Boolean).join("，还有");
+    if (q.mode === "wall") return "数到最后，平均还有几枚在山里（连王牌）：" + ends + "。上面的机会，是照剩 0 枚到 4 枚各有几次算的，不只看平均。";
+    return (some ? "线索一条接一条加，每边最多列两条，先挑拉开得最多的" + (left ? "；" + left + "，没有列" : "") : left ? "两边不一样的线索，没有哪一条拉开得多；差出来的，主要是" + left : "没有哪一条拉开得多，是几条小的加起来的") + "。全部加完，" + (g.ends[0] === odd(g.a) && g.ends[1] === odd(g.b) ? "就是上面的数。" : ends + "；" + (/调过/.test(how) ? "再照这种题调一调" : "再" + onlyOne(q)) + "，就是上面的数。");
   }
   /* 一点读：为什么选这几张。每一张值多少分：去掉它，平均少得几分；再多选一张，反而少得几分 */
   function pickedEl(q, item) {
     var worth = item.why && item.why.worth;
     if (q.mode !== "multi" || !worth) return null;
     var all = item.odds ? item.odds.best : worth.all;
-    function lose(x) { var d = Math.round(10 * (tenths(all) - tenths(x[2]))) / 10; return d < 0.1 ? "不到 0.1" : d.toFixed(1); } /* x[2] 是去掉它以后平均得几分：两边都取整了再减，和“您这样选少了几分”是同一个数 */
-    return h("div", { class: "gap-of" }, h("b", {}, "机器队为什么选这 " + [].concat(item.a.machine).length + " 张"), h("p", {}, (worth.each.length > 1 ? "这几张合起来" : "只选这一张") + "，平均得 " + getsOf(all, true) + "。"), worth.each.length < 2 ? null : h("ul", { class: "worth" }, worth.each.map(function (x) { return h("li", {}, tile(x[0], "", cn(x[0])), "去掉它，少得 " + lose(x) + " 分"); })), worth.next ? h("p", { class: "next" }, "再加一张 ", tile(worth.next[0], "", cn(worth.next[0])), worth.next[1] < 0 ? "，平均差不多一样，还能多得不到 0.1 分。" : /不到/.test(lose(worth.next)) ? "，平均差不多一样，少得不到 0.1 分，所以停在这里。" : "，平均反而少得 " + lose(worth.next) + " 分，所以停在这里。") : null);
+    function lose(x) { return Math.round(10 * (tenths(all) - tenths(x[2]))) / 10; } /* x[2] 是去掉它、或者加上它以后平均得几分：两边都取整了再减，和“您这样选少了几分”是同一个数 */
+    function less(d) { return d < 0.1 ? "只少不到 0.1 分" : "少 " + d.toFixed(1) + " 分"; }
+    var next = worth.next, list = [].concat(item.a.machine);
+    return h("div", { class: "gap-of" }, h("b", {}, "机器队为什么选这 " + list.length + " 张"), h("p", {}, (list.length > 1 ? list.map(cn).join("、") + " 合起来" : "只选 " + cn(list[0])) + "，平均得 " + getsOf(all, true) + "。"), worth.each.length < 2 ? null : h("ul", { class: "worth" }, worth.each.map(function (x) { return h("li", {}, tile(x[0], "", cn(x[0])), "去掉它，平均" + less(lose(x))); })),
+      next ? h("p", { class: "next" }, "再加一张，最好的是 ", tile(next[0], "", cn(next[0])), next[1] < 0 ? "，平均差不多一样，还能多不到 0.1 分。" : lose(next) < 0.1 ? "，平均差不多一样，" + less(0) + "，所以停在这里。" : "，平均也要" + less(lose(next)) + "，所以停在这里。") : null);
   }
   function showWhy(q, item, code, stay) { var el; if (!$("groundsBox")) return; item.look = code; glow([]); el = groundsEl(q, item); fill("groundsBox", [el]); if (!stay && el && el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: "smooth" }); }
   /* 答题的时候不许查表。依据跟着答案来，看完去答下一题，前面几题的依据就收起来：桌上还有一题没答，翻回去只看得到题和答案。
@@ -739,48 +854,58 @@
     var first = theirs.concat(mine, right).filter(function (code, i, list) { return rows.indexOf(code) >= 0 && list.indexOf(code) === i; }), codes = first.concat(rows.filter(function (code) { return first.indexOf(code) < 0; })), look = codes.indexOf(item.look) >= 0 ? item.look : codes[0], clues = cluesOf(item, look), now = rowOf(item, look), wall = q.mode === "wall";
     var top = Math.max.apply(null, clues.map(function (c) { return c.p; }).concat(wall || !now || C.openOf(q).length === 4 && q.mode !== "ready" && q.mode !== "value" ? [] : now[1])), said = countedOf(q, item), counted = said[optionsOf(q).indexOf(look)], folded = ["four", "held", "who", "wall", "value"].indexOf(q.mode) >= 0;
     function row(c, i) {
-      var before = i ? clues[i - 1].p : null, up = before !== null && c.p > before, same = before !== null && rateSay(q, c.p) === rateSay(q, before);
-      return h("li", { class: "clue", tabindex: "0", on: gleam(c.on) }, h("span", { class: "say" }, c.say), h("b", {}, before === null || same ? null : h("em", { class: up ? "up" : "down" }, up ? "↑" : "↓"), rateSay(q, c.p)), h("div", { class: "bar" }, h("i", { style: "width:" + Math.max(1, Math.round(100 * c.p / (top || 1))) + "%" })),
-        h("small", {}, (i ? "加上这一条，同一档" : isWaits(q) && q.sit !== "riichi" ? "真实对局里，副露家听牌的时候，这一类" : "真实对局里这一类") + (c.band ? "（" + c.band + "）" : "") + (i ? "的有 " : "一共 ") + manyOf(c.n) + "，" + (wall ? "平均还有 " + c.p.toFixed(2) + " 枚在山里" : hitSay(q, look) + " " + manyOf(c.got))), c.note ? h("small", { class: "but" }, c.note) : null);
+      var before = i ? clues[i - 1].p : null, up = before !== null && c.p > before, same = before !== null && rateSay(q, c.p) === rateSay(q, before), times = wall ? [manyOf(c.n)] : countsOf(c.n, c.got, rateSay(q, c.p));
+      return h("li", { class: "clue", tabindex: "0", on: gleam(c.on) }, h("span", { class: "say" }, c.say), h("b", {}, before === null || same ? null : [h("small", {}, wall ? before.toFixed(1) : rateSay(q, before)), h("em", { class: up ? "up" : "down" }, "→")], rateSay(q, c.p)), h("div", { class: "bar" }, h("i", { style: "width:" + Math.max(1, Math.round(100 * c.p / (top || 1))) + "%" })),
+        h("small", {}, (i ? "加上这一条，同一档" : "真实对局里，" + WHERE[Y.poolOf(q)]) + (c.band ? "（" + c.band + "）" : "") + (i ? "的有 " : "一共 ") + times[0] + "，" + (wall ? "平均还有 " + c.p.toFixed(2) + " 枚在山里（连王牌）" : hitSay(q, look) + " " + times[1])), c.note ? h("small", { class: "but" }, c.note) : null);
     }
-    var last = clues[clues.length - 1], p = now ? now[1] : 0, none = counted <= 0 || p <= 0, perhaps = "差在哪，数不出来：可能是它看出了别的，也可能是它看走了眼。", no = whyNot(q, item, look), lost = q.mode === "valuefill" ? 1 - Y.cellsOf(q).reduce(function (sum, x, i) { return sum + (ruled(item, String(x)) ? 0 : last.x[2 + i] || 0); }, 0) / last.n : 0, team = "机器队" + (item.team < C.TEAM ? "（旧版）" : "");
-    /* 高、低、差不多，只拿页面上写出来的两个数比：机器队说的，和“占几成”（没有写这一句的，是最后一条线索那个数）。写着 25% 和 31%，不能说差不多；两边都写“不到 1%”，不能说高 */
-    var refolded = folded || q.mode === "ready" || q.mode === "flush" || (lost > 0.005 && !no), theirs_ = now && now[3] !== null ? now[3] : 0.5, base = refolded || !last ? counted : last.p, ours = base < 0.01 ? 0.5 : Math.round(100 * base), close = none ? Math.max(p, counted) < 0.02 : leanOf(theirs_ / 100, ours / 100) === 0;
-    return h("section", { class: "grounds" }, h("h4", {}, "依据", h("small", {}, "一步一步，都是从真实对局里数出来的")), ruledEl(q, item), gapEl(q, item), pickedEl(q, item),
-      mine.filter(function (code) { return uncounted(q, code); }).map(function (code) { return h("p", { class: "uncounted" }, "数的是十四种常见的点数，您填的 " + code + " 点，" + (C.PRICES.indexOf(code) < 0 ? "点数表里没有" : !Y.legal(q, code) ? "那是" + (q.target[0] === q.oya ? "子家" : "亲家") + "的点数，他是" + (q.target[0] === q.oya ? "亲家" : "子家") : "太少见，不在里面") + "，所以没有它的依据。"); }),
+    var last = clues[clues.length - 1], p = now ? now[1] : 0, perhaps = "它可能看出了别的，也可能看走了眼。", no = whyNot(q, item, look), lost = q.mode === "valuefill" ? 1 - Y.cellsOf(q).reduce(function (sum, x, i) { return sum + (ruled(item, String(x)) ? 0 : last.x[2 + i] || 0); }, 0) / last.n : 0, team = "机器队" + (item.team < C.TEAM ? "（旧版）" : "");
+    /* 高、低、差不多，拿机器队说的和“占几成”比；没有写“占几成”的，和最后一条线索那个数比 */
+    var refolded = folded || q.mode === "ready" || q.mode === "flush" || (lost > 0.005 && !no), gap = now ? versus(saidOf(now), refolded || !last ? odd(counted) : odd(last.p)) : null, keys = keysEl(q, item, look);
+    return h("section", { class: "grounds" }, h("h4", {}, "依据", h("small", {}, "一步一步，到真实对局里去数")), ruledEl(q, item), gapEl(q, item), pickedEl(q, item),
+      mine.filter(function (code) { return uncounted(q, code); }).map(function (code) { return h("p", { class: "uncounted" }, "数的是十四种常见的点数，您填的 " + code + " 点，" + (C.PRICES.indexOf(code) < 0 ? "点数表里没有" : !Y.legal(q, code) ? "那是" + (q.target[0] === q.oya ? "子家" : "亲家") + "的点数，他是" + (q.target[0] === q.oya ? "亲家" : "子家") : Number(code) >= (q.target[0] === q.oya ? 48000 : 32000) ? "那是役满，役满的不出题" : "太少见，不在里面") + "，所以没有它的依据。"); }),
       h("div", { class: "looks", role: "group", "aria-label": "看哪个选项的依据" }, codes.map(function (code) {
         var tags = [theirs.indexOf(code) >= 0 ? "机器队" : "", mine.indexOf(code) >= 0 ? "您" : "", right.indexOf(code) >= 0 ? CHANCE[q.mode][2] : ""].filter(Boolean);
         return h("button", { type: "button", class: "look" + (code === look ? " is-on" : ""), "aria-pressed": String(code === look), on: { click: function () { showWhy(q, item, code, true); } } }, faceOf(q, code), h("b", {}, saidOf(rowOf(item, code))), tags.length ? h("small", {}, tags.join("·")) : null);
       })),
       h("ol", { class: "clues" }, clues.map(row)),
-      h("div", { class: "team-says" }, folded ? h("p", {}, (q.mode === "who" ? "两家里恰好一家听牌" : q.mode === "wall" ? "四种里剩得最多的只有一种" : q.mode === "value" ? "四个金额里恰好一个是对的" : q.mode === "held" ? "四种里恰好一种在他手里" : "四张里恰好一张是铳牌") + "，几个选项放在一起折成 100%：照数出来的，" + nameIn(q, look) + "占 " + odd(counted) + "。") : q.mode === "ready" ? h("p", {}, "这批题里，听牌、一向听、两向听、三向听以上各占 " + Y.mixOf(item.team).map(percent).join("、") + "，牌桌上是 " + Y.NATURE.map(percent).join("、") + "。折过来，" + nameIn(q, look) + "占 " + odd(counted) + "。") : q.mode === "flush" ? h("p", {}, "一眼看得出真假的没有拿来出题，剩下的都是两可的，所以数出来偏到一边的，实际没有那么偏。折过来，" + quoted(q, look) + "占 " + odd(counted) + "。") : lost > 0.005 && !no ? h("p", {}, "去掉照牌理不可能的点数，剩下的折成 100%，" + nameIn(q, look) + "占 " + odd(counted) + "。") : null,
-        h("p", { class: "final" }, h("span", {}, team + "把整条牌河连起来看"), h("b", {}, now ? saidOf(now) : "")), h("small", {}, !now ? "" : no ? "照牌理就不可能：" + no + "。" + (p > 0 ? "旧版机器队没有看出来。" : last && last.got ? "上面数到的，是同一档的别的手牌，他这一手配不出来。" : "") : close ? "和数出来的差不多。" : counted <= 0 ? "数到最后的 " + manyOf(last.n) + "里一次都没有，机器队却说有 " + saidOf(now) + "，两边差得很远。" + perhaps : p <= 0 ? "机器队说不可能。" : "比数出来的" + (theirs_ > ours ? "高。" : "低。") + perhaps)),
-      keysEl(q, item, look),
-      h("details", { class: "read" }, h("summary", {}, "这张表怎么看？"), ["先看它是哪一类，再一条一条加线索。每加一条，就去真实对局里数：到这一步为止，每条线索都和这一题在同一档的，出现过几次，中了几次。点一条线索，说的是桌上哪几张牌，会亮起来；被别家吃碰走的，亮的是副露里横着的那张。数他打过几张、前五张、最近三张，被吃碰走的都算。", "“同一档”是归了类的，不是每一枚都和眼前一样：比如搭子能凑 4 种、5 种、6 种的算一档，括号里写着“4 到 6 种”。“打出去会铳”，说的是假如这时候把它打给他。", "先加哪一条，看哪一条影响最大、次数又够多。剩下的影响太小，或者同一档的太少，数不准，就停在这里。每一步涨跌多少，看的是前面几条都定了以后，不是这条线索单独值多少。", "筋过没过这样算：" + (q.sit === "riichi" ? "他自己打过的、立直以后别家打过他没和的，都算过了；别家在他立直以前打过的不算，那时候他的手牌还在变。" : "他自己打过的、他最后一次手切或者吃碰以后别家打过他没和的，都算过了；在那以前别家打过的不算，那时候他的手牌还在变。别家打过的只是大体上算：副露全是二到八的多半做断幺，一、九过的时候他不一定和得了；没碰役牌、断幺也做不成的，过的时候他不一定有役。"), "数的都是别的对局，不是这一题，也不看机器队怎么说。所以最后一行和上面可以对不上：对得上，说明靠这几条就读得出来；差得远，可能是机器队还看出了别的，也可能是它看走了眼。", "“换掉哪张”那几行是估的：把他打过的一张换成没用的字牌，别的不动，让机器队的读牌模型重读一遍，看机会差多少，再按比例折到机器队的数上。"].map(function (words) { return h("p", {}, words); })));
+      h("div", { class: "team-says" }, folded ? h("p", {}, q.mode === "wall" ? "四种里剩得最多的只有一种。照数出来的枚数，算每一种剩得最多的机会，折成 100%，" + nameIn(q, look) + "占 " + odd(counted) + "。" : (q.mode === "who" ? "两家里恰好一家听牌" : q.mode === "value" ? "四个金额里恰好一个是对的" : q.mode === "held" ? "四种里恰好一种在他手里" : "四张里恰好一张是铳牌") + "：数出来的，" + onlyOne(q) + "，" + nameIn(q, look) + "占 " + odd(counted) + "。") : q.mode === "ready" ? h("p", {}, "这种题里，听牌、一向听、两向听、三向听以上各占 " + Y.mixOf(item.team).map(percent).join("、") + "；牌桌上打过八张以上的副露家，不分副露几次、打到第几张，平均是 " + Y.NATURE.map(pct1).join("、") + "。照这个调过来，" + nameIn(q, look) + "占 " + odd(counted) + "。") : q.mode === "flush" ? h("p", {}, "真实对局里数出来，" + quoted(q, look) + "是 " + odd(last.p) + "。这种题专挑真假难分的，要往中间调一调，调完" + quoted(q, look) + "占 " + odd(counted) + "。") : lost > 0.005 && !no ? h("p", {}, "去掉照牌理不可能的点数，剩下的折成 100%，" + nameIn(q, look) + "占 " + odd(counted) + "。") : null,
+        h("p", { class: "final" }, h("span", {}, team + "把整条牌河连起来看"), h("b", {}, now ? saidOf(now) : "")), h("small", {}, !now ? "" : no ? "照牌理就不可能：" + no + "。" + (p > 0 ? unseen(item) + "。" : last && last.got ? "上面数到的，是同一档的别的手牌，他这一手配不出来。" : "") : gap.near ? "和数出来的差不多。" : counted <= 0 ? "数到最后的 " + manyOf(last.n) + "里一次都没有，机器队却说有 " + saidOf(now) + "：" + perhaps : p <= 0 ? "机器队说不可能。" : tight("比数出来的" + (gap.d > 0 ? "高 " : "低 ") + gap.say + "：") + perhaps)),
+      keys, howRead(q, q.mode === "who" ? Number(look) : q.target[0], Boolean(keys)));
   }
-  /* 为什么加减这么多：拿这一题的数字说 */
+  /* 这张表怎么看：这一题用不上的不写 */
+  function howRead(q, seat, keys) {
+    var wall = q.mode === "wall", waits = isWaits(q), taken = !wall && q.ev.some(function (e) { return (e[0] === "c" || e[0] === "p") && (q.mode === "who" ? q.target.indexOf(e[4]) >= 0 : e[4] === seat); });
+    return h("details", { class: "read" }, h("summary", {}, "这张表怎么看？"), [
+      "先看您点的这个选项属于哪一类，再一条一条加线索。每加一条，就去真实对局里数：到这一步为止，每条线索都和这一题在同一档的，出现过几次，" + (wall ? "平均还有几枚在山里" : "中了几次") + "。右边是从几" + (wall ? "枚变到几枚" : "成变到几成") + "。点一条线索，桌上和它有关的牌会亮起来" + (taken ? "；他被别家吃碰走的，亮的是副露里横着的那张，数他打过几张、是第几张的时候也算" : "") + "。" + (q.sit === "riichi" && !wall ? "立直家打过什么，只看到宣言牌：以后是摸到什么打什么，看不出手牌，" + (waits ? "只拿来算现物和筋，不当别的线索。" : "不当线索。") : ""),
+      "“同一档”是归了类的，不是样样都和眼前一样。括号里写的，就是这一档收了哪些，比如“6 张以上”；换一门花色的、左右对称的都算一样，比如 3万 和 3索、7万" + "。" + (waits ? "“打出去会铳”，说的是假如这时候把它打给他。" : ""),
+      "先加平均下来最分得出高下的；剩下的分不出多少，或者次数太少数不准，就不加了。每一步涨跌多少，看的是前面几条都定了以后，不是这条线索单独值多少。",
+      "两个选项谁高谁低，比的都是写出来的数：差 3 个百分点以内，叫差不多。",
+      waits ? "筋过没过这样算：" + (q.sit === "riichi" ? "他自己打过的、立直以后别家打过他没和的，都算过了；别家在他立直以前打过的不算，那时候他的手牌还在变。" : "他自己打过的、他最后一次手切或者吃碰以后别家打过他没和的，都算过了；在那以前别家打过的不算，那时候他的手牌还在变。别家打过的只是大体上算：他多半做断幺的时候，别家打一、九，他本来就和不了；没碰役牌、断幺也做不成的，过的时候他不一定有役。") : "",
+      "数的都是别的对局，不是这一题，也不看机器队怎么说。所以机器队那一行和上面可以对不上：对得上，说明机器队看重的大概也就是这几条；差得远，可能是机器队还看出了别的，也可能是它看走了眼。",
+      keys ? "“影响最大的几张”是估的：只动他打过的那一张，别的不动，让一个读牌模型重读一遍，看机会差多少，再折到机器队的数上。它和上面数出来的是两回事，看法可以不一样。" : "",
+    ].filter(Boolean).map(function (words) { return h("p", {}, words); }));
+  }
+  /* 几成：一到九 */
+  function share(n) { return "一两三四五六七八九"[n - 1]; }
+  /* 为什么加分、扣分：拿这一题的数字说。两份叫什么，和上面写着的“选得好不好”“真中没中”一样 */
   function whyEl(q, item) {
     if (!item.odds || !item.chances || item.counted === false) return null;
-    var multi = q.mode === "multi", hit = item.points > 0, best = isBest(item), n = item.ladder ? item.ladder.ledger.n : 0, tiles = isWaits(q), lines = [], mine, top;
-    if (multi) {
-      if (best && item.points === C.FULL) lines.push("选了平均得分最高的搭配，又全中了，两份都拿满。");
-      else if (best && hit) lines.push("选了平均得分最高的搭配，又得了分，选得好不好这一份拿满；得了几成，算在真中没中那一份里。");
-      else if (best) lines.push("选了平均得分最高的搭配，选得好不好这一份照样拿满；这次没得分是手气，只在真中没中那一份里少一点。");
-      else if (item.points === C.FULL) lines.push("全中了，不管平均能得几分，选得好不好这一份都拿满。");
-      else lines.push("最好的搭配平均能得 " + getsOf(item.odds.best) + "，您这样选平均只有 " + getsMine(item) + "，少了 " + getsOf((tenths(item.odds.best) - tenths(item.odds.mine)) / C.FULL, true) + "。少多少，就扣多少" + (hit ? "；这次 10 分里得了 " + item.points + " 分，所以少扣" + "一二三四五六七八九"[item.points - 1].replace("二", "两") + "成。" : "。"));
-    } else {
-      mine = rowOf(item, item.mine); top = rowOf(item, item.a.machine);
-      if (best && hit) lines.push("选了机会最大的，又中了，两份都拿满。");
-      else if (best) lines.push("选了机会最大的，选得好不好这一份照样拿满；没中是手气，只在真中没中那一份里少一点。");
-      else if (hit) lines.push("答对了，不管机会大小，选得好不好这一份都拿满。");
-      else lines.push(("最好的有 " + saidOf(top) + "，您选的只有 " + saidOf(mine)).replace(/ 不到/g, "不到") + "，" + (top[3] > mine[3] ? "放掉了 " + (top[3] - mine[3]) + "%" : "差得很小") + "。放掉多少机会，就扣多少。");
+    var multi = q.mode === "multi", full = item.points >= C.fullOf(q.mode), hit = item.points > 0, best = isBest(item), n = item.ladder ? item.ladder.ledger.n : 0, tiles = isWaits(q), lines = [], low = "“选得好不好”这一份看的就是差多少，差得越多越低", split = item.ladder && item.ladder.split, nil = split && !split[0] ? "“选得好不好”这一份加了不到 1 分，写成 ±0。" : "", what = multi ? "选了平均得分最高的搭配" : "选了机会最大的", mine, top, far;
+    var part = "“真中没中”那一份" + (multi && hit ? "按" + share(item.points) + "成算" : "照没中算") + "。";
+    if (!split) lines.push("一题的分有两份：选得好不好，真中没中。"); /* 翻旧战绩的时候，上面没有写着两份各几分 */
+    if (best && full) lines.push(what + "，又" + (multi ? "全" : "") + "中了，两份都拿满。" + nil);
+    else if (full) lines.push((multi ? "全中了" : "中了") + "，就按选得最好算，两份都拿满。" + nil);
+    else if (best) lines.push(what + "，“选得好不好”这一份拿满；" + (hit ? "10 分里得了 " + item.points + " 分，" : "没中，") + part);
+    else {
+      mine = mineSaid(item); top = bestSaid(item); far = shortfall(item);
+      lines.push(tight(multi ? "机器队估的，最好的搭配平均能得 " + top + "，您这样选平均 " + mine + "，差 " + far.say : mine === top ? "机器队估的，最大的和您选的都写着 " + top + "，差 " + far.say : "机器队估的，最大的有 " + top + "，您选的 " + mine + "，差 " + far.say) + "。" + low + (multi && hit ? "；这次 10 分里得了 " + item.points + " 分，差的这些只扣" + share(10 - item.points) + "成" : "") + "。");
+      lines.push((multi && hit ? "10 分里得了 " + item.points + " 分，" : "没中，") + part + (item.gain < 0 && split && split[0] >= 0 ? "扣的分都在这一份上。" : ""));
+      if (tiles && !multi && item.dead.length) lines.push("现物、同巡刚过的、四枚都在桌面上的、怎么配都和不了的牌，机会都是 0，选哪一张都一样。");
+      else if (tiles && !hit && hardly(item)) lines.push("能选，不等于有机会：没打过的牌里，也有好几种几乎不可能是铳牌，和选现物差不多。");
     }
-    if (!hit && !best && tiles && !multi && item.dead.length) lines.push("现物、四枚都在桌面上的、怎么配都和不了的牌，机会都是 0，选哪一张都扣得一样多。");
-    else if (!hit && !best && !tiles && item.odds.none && whyNot(q, item, item.mine)) lines.push("照牌理就不可能的，机会是 0，等于把这一题的机会全放掉了。");
-    else if (!hit && !best && tiles && !multi && item.odds.mine < 0.03) lines.push("能选，不等于有机会：没打过的牌里，也有好几种几乎不可能是铳牌，扣得就和现物差不多。");
-    lines.push("最好的机会越大的题，能读出来的越多，分越重：选偏了扣得多，选对了也加得多。");
+    lines.push("同一种题里，最大的那个机会越高，选得好和选得不好，分就差得越多。");
     if (n && n < 100) lines.push("您才答了 " + n + " 题，一题动得还多；答得越多，一题动得越少。");
-    return h("div", { class: "why" }, h("h5", {}, item.gain < 0 ? "为什么扣这么多" : item.gain > 0 ? "为什么加这么多" : "为什么没有动分"), h("ul", {}, lines.map(function (words) { return h("li", {}, words); })), h("small", {}, "更多例子在大厅的“规则”里。"));
+    return h("div", { class: "why" }, h("h5", {}, item.gain < 0 ? "为什么扣分" : item.gain > 0 ? "为什么加分" : "为什么没有动分"), h("ul", {}, lines.map(function (words) { return h("li", {}, words); })), h("small", {}, "更多例子在大厅的“规则”里。"));
   }
   function ladderEl(q, item) {
     var hit = item.points > 0, theirs = item.machine > 0;
@@ -794,13 +919,13 @@
     if (!C.scored(q.mode) || item.passed || !item.odds || !item.chances) return null;
     var now = item.ladder, gap = (item.points - item.machine) / (q.mode === "multi" ? C.FULL : 1), lead = now && now.ledger.lead;
     function part(name, x) { return h("span", {}, name, h("b", { class: x > 0 ? "up" : x < 0 ? "down" : "" }, signed(x))); }
-    return h("section", { class: "score-of" }, h("h4", {}, "这一题的分", labelMark()), h("p", { class: "judge" }, judgeOf(q, item) + "。"), q.mode === "multi" && item.points ? h("p", { class: "work" }, workOf(item.mine, item.a.right) + "。") : null,
+    return h("section", { class: "score-of" }, h("h4", {}, "这一题的分", labelMark()), h("p", { class: "judge" }, judgeOf(q, item) + "。"), q.mode === "multi" ? h("p", { class: "work" }, workOf(item.mine, item.a.right) + "。") : null,
       oddsEl(q, item),
       now && now.split && item.counted !== false ? h("div", { class: "split2" }, part("选得好不好 ", now.split[0]), part("真中没中 ", now.split[1])) : null,
       whyEl(q, item),
       now ? h("div", { class: "notes" }, now.own ? h("small", { class: "solo" }, "单项榜 · " + kindName(q.mode), now.own.need.n ? "：" + needWords(now.own.need) + "上榜" : [" " + points(now.own.points) + " 分", h("em", { class: now.own.gain > 0 ? "up" : now.own.gain < 0 ? "down" : "" }, signed(now.own.gain))]) : null, /* 单项分只算这一种题，和总榜的是两个数。没上榜的先不写分：题太少，一题能动两三百 */
         h("small", {}, "总榜 " + points(now.points) + " 分", item.counted === false ? null : h("em", { class: item.gain > 0 ? "up" : item.gain < 0 ? "down" : "" }, signed(item.gain)), "　" + placeOf(now) + (round.over ? behind(now) : ""), now.moved ? h("em", { class: now.moved > 0 ? "up" : "down" }, (now.moved > 0 ? "↑" : "↓") + Math.abs(now.moved)) : null),
-        !round.over || item.counted === false ? null : h("small", {}, "总账：这题" + (Math.abs(gap) < 0.05 ? "和机器队打平" : (gap > 0 ? "赢 " : "输 ") + Math.round(10 * Math.abs(gap)) / 10 + " 题") + "，现在" + (Math.abs(lead) < 0.05 ? "不分上下" : (lead > 0 ? "领先 " : "落后 ") + Math.abs(lead) + " 题"))) : null);
+        !round.over || item.counted === false ? null : h("small", {}, "总账：这题" + (Math.abs(gap) < 0.05 ? "和机器队打平" : (gap > 0 ? "您赢" : "机器队赢") + (Math.abs(gap) > 0.95 ? "" : " " + Math.round(10 * Math.abs(gap)) / 10 + " 题")) + "，现在" + (Math.abs(lead) < 0.05 ? "不分上下" : (lead > 0 ? "您领先 " : "机器队领先 ") + Math.abs(lead) + " 题"))) : null);
   }
   /* 照牌理不可能的（item.chances.none）：出题的时候把他的手牌一副一副配过，怎么配都配不出来。说得出是哪一条道理的，说那一条 */
   function ruled(item, code) { return Boolean(item.chances && item.chances.none && item.chances.none.indexOf(code) >= 0); }
@@ -816,20 +941,19 @@
     var s = tableAt(q, q.ev.length), mine = countIn(s.hand.concat(s.drawn || []), code), river = countIn(s.river.reduce(function (list, row) { return list.concat(row.filter(function (d) { return !d.called; }).map(function (d) { return d.t; })); }, []), code), calls = countIn(s.melds.reduce(function (list, row) { return row.reduce(function (all, m) { return all.concat(m.used, m.tile); }, list); }, []), code), sign = countIn(s.dora, code);
     return "四枚都看得见了：" + [["牌河里", river], ["副露里", calls], ["您手里", mine], ["指示牌", sign]].filter(function (x) { return x[1]; }).map(function (x) { return x[0] + " " + x[1] + " 枚"; }).join("、") + "，他手里不可能有";
   }
-  /* 怎么配手牌都和不了的，是哪一条道理（arena-why.js 的 whyDead） */
-  var DEAD = { shape: "听它的搭子凑不出来", last: "只剩 1 枚没见到，他拿去单骑，就没有第二枚能打给他", furiten: "能听它的搭子，听了都是振听", yaku: "和了没有役" };
   /* 依据的最前面：先照牌理排除，排除掉的是算得死的，不用读；剩下的才要读 */
   function ruledEl(q, item) {
-    var none = item.chances.none, live, gaps, list, say;
+    var none = item.chances.none, live, gaps, list, say, by;
     if (!Y || !none || !none.length) return null;
     if (q.mode === "valuefill") {
       live = rangeOf(q, item); gaps = Y.cellsOf(q).filter(function (x) { return x > live[0] && x < live[live.length - 1] && live.indexOf(x) < 0; });
-      say = "把他的手牌一副一副配下来，这张打给他，最少 " + live[0] + " 点，最多 " + live[live.length - 1] + " 点" + (gaps.length ? "；常见的点数里，中间凑不出 " + gaps.join("、") + " 点" : "") + "。";
-    } else if (q.mode === "yaku") { list = none.map(function (code) { return textOf(q, code)[0]; }); say = "怎么配手牌都做不成的有 " + list.length + " 种：" + list.join("、") + "。"; }
+      say = "把他可能拿着的手牌全部列出来，这张打给他，最少 " + live[0] + " 点，最多 " + live[live.length - 1] + " 点" + (gaps.length ? "；常见的点数里，中间凑不出 " + gaps.join("、") + " 点" : "") + "。役满的不出题，没有算。";
+    } else if (q.mode === "yaku") { list = none.map(function (code) { return textOf(q, code)[0]; }); say = "怎么配手牌都做不成的有 " + list.length + " 种：" + list.join("、") + "。役满的不出题，没有算。"; }
     else if (q.mode === "ready") say = "他副露了三组，手里只剩四张，最多差两步，不会是三向听以上。";
     else if (isWaits(q)) {
       list = none.filter(function (code) { return deadWhy(q, code).indexOf("怎么配") === 0; }); if (!list.length) return null;
-      say = "现物、四枚都在桌面上的以外，还有 " + list.length + " 种牌他怎么配手牌都和不了：" + Object.keys(DEAD).map(function (why) { var some = list.filter(function (code) { return Y.whyDead(q, code) === why; }); return some.length ? some.map(cn).join("、") + "（" + DEAD[why] + "）" : ""; }).filter(Boolean).join("；") + "。";
+      gaps = none.filter(function (code) { return deadWhy(q, code).indexOf("这一巡") === 0; }); by = {}; list.forEach(function (code) { var why = Y.deadSay(q, code); (by[why] = by[why] || []).push(code); });
+      say = "现物，" + (gaps.length ? "同巡刚过的（" + gaps.map(cn).join("、") + "），" : "") + "四枚都在桌面上的，这些以外还有 " + list.length + " 种牌他怎么配手牌都和不了：" + Object.keys(by).map(function (why) { return by[why].map(cn).join("、") + "（" + (by[why].length > 1 && why.indexOf("只剩") === 0 ? "各" : "") + why + "）"; }).join("；") + "。";
     }
     else return null;
     return h("p", { class: "ruled" }, h("b", {}, "先照牌理排除"), say + "这些是算得死的，剩下的才要读。");
@@ -838,32 +962,37 @@
   function deadWhy(q, code) {
     var seat = q.target[0], same = function (t) { return (t[0] === "0" ? "5" + t[1] : t) === code; }, cutFrom = function (from) { return from >= 0 && q.ev.slice(from).some(function (e) { return e[0] === "d" && same(e[2]); }); }, reach = -1, last = -1;
     q.ev.forEach(function (e, i) { if (e[1] === seat && e[0] === "r") reach = i; if (e[1] === seat && e[0] === "d") last = i; });
-    return q.ev.some(function (e) { return e[0] === "d" && e[1] === seat && same(e[2]); }) ? "他自己打过，是现物" : cutFrom(reach) ? "立直以后有人打过，是现物" : cutFrom(last) ? "这一巡刚有人打过，他没荣和" : unseenOf(q, code) < 1 && (!Y || Y.board(q).own[Y.k34(code)] < 1) ? "四枚都在桌面上了" : "怎么配手牌他都和不了这张，" + (Y ? DEAD[Y.whyDead(q, code)] : "听它的搭子凑不出来");
+    return q.ev.some(function (e) { return e[0] === "d" && e[1] === seat && same(e[2]); }) ? "他自己打过，是现物" : cutFrom(reach) ? "立直以后有人打过，是现物" : cutFrom(last) ? "这一巡刚有人打过，他没荣和" : unseenOf(q, code) < 1 && (!Y || Y.board(q).own[Y.k34(code)] < 1) ? "四枚都在桌面上了" : "怎么配手牌他都和不了这张：" + (Y ? Y.deadSay(q, code) : "听它的搭子凑不出来");
   }
-  /* 两件事分开说：照场上的线索，这一选的机会大不大；两边选得不一样的时候，这一次谁中了。机器队也会看漏，所以只说它觉得机会大不大，不说您是蒙的 */
+  /* 两件事分开说，各说一句：照机器队估的，这一选比最好的差多少，照写出来的数说，不说“不小”“小得多”；这一次谁中了。机器队估得小的，也只说是它估的：真中了的时候，不能还说几乎没有机会 */
+  function resultSay(q, item) {
+    var me = C.earnsPass(q.mode, item.points), it = C.earnsPass(q.mode, item.machine);
+    return me && it ? "您和机器队都中了" : me ? "您中了，机器队没中" : it ? "机器队中了，您没中" : "您和机器队都没中";
+  }
   function judgeOf(q, item) {
-    var multi = q.mode === "multi", two = C.openOf(q).length === 2, one = CHANCE[q.mode][3], hit = C.earnsPass(q.mode, item.points), theirs = C.earnsPass(q.mode, item.machine), best = item.grade === "best", good = item.grade === "good";
+    var multi = q.mode === "multi", hit = C.earnsPass(q.mode, item.points), far, yours, got = item.points === C.FULL ? "全中了" : item.points > 0 ? "这次 10 分里得了 " + item.points + " 分" : "这次没得分", end = "。" + resultSay(q, item); /* 平均得几分是照满分 10 分写的，这次得的也照 10 分写：综合里一题算 1 分，混着写就看不懂 */
     if (!item.grade) return hit ? "答对了" : "答错了";
-    if (Y && !multi && !hit && !item.dead.length && whyNot(q, item, item.mine)) return whyNot(q, item, item.mine) + (item.odds && !item.odds.none ? "。照牌理就不可能，旧版机器队没有看出来" : "，照牌理就不可能，机会是 0");
-    if (item.dead.length) return (multi ? "白选了 " + item.dead.length + " 张：" : "") + item.dead.slice(0, 3).map(function (code) { return cn(code) + "：" + deadWhy(q, code); }).join("；") + (item.dead.length > 3 ? "……" : "") + (multi ? "" : "，机会是 0");
-    if (!hit && !multi && !two && item.odds && item.odds.mine < 0.03) return "这" + one + (isWaits(q) ? "能选，可是几乎没有机会，和现物差不多" : "几乎没有机会") + (theirs ? "。机器队中了" : "");
-    if (JSON.stringify(item.mine) === JSON.stringify(item.a.machine)) return multi ? "和机器队选得一样，平均得分最高" + (item.points === C.FULL ? "，全中了" : item.points > 0 ? "，这次得了 " + score(item.points) + " 分" : "，这次没得分") : "和机器队选得一样，机会最大" + (hit ? "，中了" : "，这次没中");
-    if (multi && item.odds && item.odds.none && !item.points) return item.odds.whole ? "选得太多：不管他听什么，选错的扣完都不剩分" : "这样选能中的听法太少见，机器队没有单独估，只知道机会很小";
-    if (multi && item.odds && item.odds.none) return "这样选能中的听法太少见，机器队没有单独估，只知道机会很小，可是您中了";
-    if (multi && item.odds && tenths(item.odds.mine) < 0.1) return "这样选平均得不到 0.1 分，" + (item.points ? "这一次 10 分里真的得了 " + item.points + " 分" : "机器队觉得有好得多的选法");
-    if (multi) return (best ? "和机会最大的选法差不多" : good ? "选得不错" : "机器队觉得有好得多的选法") + (!round.over ? "" : item.points > item.machine ? "，这题您比它得分多" : item.points < item.machine ? "，这题它得分多" : "");
-    if (hit && !theirs && !best && !good) return (two ? "机器队觉得线索偏向另一边" : "机器队觉得这" + one + "机会不大") + "，可是您中了，它没中。答对了照样拿满";
-    return (two ? (best || good ? "两边机会差不多" : "场上的线索偏向另一边") : best ? "和机会最大的那" + one + "差不多" : good ? "这" + one + "机会也不小" : "这" + one + "的机会小得多") + (hit ? (theirs ? "，两边都中了" : "，您中了，机器队没中") : theirs ? "，机器队中了" : "，两边都没中");
+    if (Y && !multi && !hit && !item.dead.length && whyNot(q, item, item.mine)) return whyNot(q, item, item.mine) + (item.odds && !item.odds.none ? "。照牌理就不可能，" + unseen(item) : "，照牌理就不可能，机会是 0") + end;
+    if (item.dead.length) return (multi ? "白选了 " + item.dead.length + " 张：" : "") + item.dead.slice(0, 3).map(function (code) { return cn(code) + "：" + deadWhy(q, code); }).join("。") + (item.dead.length > 3 ? "……" : "") + (multi ? "。" + got : "，机会是 0" + end);
+    if (JSON.stringify(item.mine) === JSON.stringify(item.a.machine)) return multi ? "和机器队选得一样，平均得分最高。" + got : "和机器队选得一样，机会最大。" + (hit ? "都中了" : "都没中");
+    if (multi && item.odds.none) return (item.odds.whole ? "选得太多：不管他听什么，选错的扣完都不剩分" : "这样选能中的听法太少见，机器队没有单独估，只知道机会很小") + "。" + got;
+    far = shortfall(item);
+    if (multi) return tight("照机器队估的，" + (tied(item) ? "和它的选法平均得分一样高" : item.odds.top ? "平均比它的选法还多 " + far.say : far.near ? "和最好的选法差不多，平均只少 " + far.say : "平均比最好的选法少 " + far.say)) + "。" + got + (!round.over ? "" : item.points > item.machine ? "，比机器队多" : item.points < item.machine ? "，比机器队少" : "，和机器队一样");
+    yours = "您选的 " + quoted(q, item.mine);
+    if (item.odds.top) return tight("照机器队估的，" + yours + (tied(item) ? " 和它选的机会一样大" : " 比它选的机会还大 " + far.say)) + end;
+    if (hardly(item) && !far.near) return tight(yours + "，" + barely(item)) + end;
+    return tight("照机器队估的，" + yours + (far.near ? " 和机会最大的差不多，只低 " : " 比机会最大的低 ") + far.say) + end;
   }
-  /* 答完马上看到的那一句，越短越好 */
+  /* 答完马上看到的那一句，越短越好。最后总说一声这次中没中 */
   function shortOf(q, item) {
-    var hit = C.earnsPass(q.mode, item.points), best = item.grade === "best", good = item.grade === "good", dead = item.dead.length, why;
+    var hit = C.earnsPass(q.mode, item.points), dead = item.dead.length, why, far, end = q.mode === "multi" ? (item.points === C.FULL ? "，全中了" : item.points ? "，10 分里得 " + item.points + " 分" : "，没中") : hit ? "，中了" : "，没中";
     if (!item.grade) return hit ? "答对了" : "答错了";
-    if (q.mode === "multi") return dead ? "白选了 " + dead + " 张和不了的牌" : isBest(item) ? "选得最好" + (item.points ? "" : "，这次没中") : best ? "和最好的选法差不多" : good ? "选得不错" : item.points ? "有好得多的选法，这次蹭到了分" : "有好得多的选法";
-    if (dead) { why = deadWhy(q, item.dead[0]); return /现物/.test(why) ? "您选的是现物" : /四枚/.test(why) ? why : "这张他和不了"; }
+    if (dead && q.mode !== "multi") { why = deadWhy(q, item.dead[0]); return /现物/.test(why) ? "您选的是现物" : /^四枚/.test(why) ? "四枚都在桌面上了" : "这张他和不了"; }
+    if (dead) return "白选了 " + dead + " 张和不了的牌" + end;
     if (Y && !hit && whyNot(q, item, item.mine)) return "照牌理就不可能";
-    if (isBest(item)) return "选了机会最大的" + (hit ? "" : "，这次没中");
-    return best ? "和机会最大的差不多" + (hit ? "" : "，这次没中") : good ? "您选的机会也不小" + (hit ? "" : "，这次没中") : hit ? "机会不大，可是中了" : item.odds && item.odds.mine < 0.03 ? "您选的几乎没有机会" : "您选的机会小得多";
+    far = isBest(item) ? null : shortfall(item);
+    if (q.mode === "multi") return (!far ? "选得最好" : far.near ? "和最好的选法差不多" : tight("平均比最好的选法少 " + far.say)) + end;
+    return (!far ? "选了机会最大的" : far.near ? "和机会最大的差不多" : hardly(item) ? "您选的，" + barely(item) : tight("您选的比机会最大的低 " + far.say)) + end;
   }
   /* 从这一题往回数，连着答对几题（pass 掉的跳过） */
   function streak() { var n = 0, i; for (i = at; i >= 0; i -= 1) { if (round.items[i].passed) continue; if (!C.earnsPass(round.items[i].q.mode, round.items[i].points)) break; n += 1; } return n; }
@@ -898,6 +1027,7 @@
     if (end + 8 > window.innerHeight) slide(Math.min(end + 8 - window.innerHeight, all.top - 8)); else if (all.top < 0) slide(all.top - 8);
   }
   function drawAsk() {
+    if ($("wayBack")) $("wayBack").remove();
     var item = round.items[at], q = item.q, a = item.a, words = headline(q), seats, brief, more = [];
     var list = [h("div", { class: "marks" }, h("span", { class: "mark room" }, roomName(q.room)), labelMark(), h("span", { class: "mark" }, THEMES[C.cellOf(q.mode).theme].name), h("span", { class: "mark" }, FORMS[C.cellOf(q.mode).form][0]), !C.scored(q.mode) ? h("span", { class: "mark old", title: "新玩法还没有评分，先只算这一轮的胜负" }, "先不计积分") : item.old ? h("span", { class: "mark old", title: item.out ? "这题已经停用。这一轮的比分照算，只是不动分" : "这一种的新题出完了。别人见过的题照样能打，只是不动分" }, item.out ? "停用的题，不动分" : "旧题，不动分") : null,
       LOOK && item.done && round.asked[at] ? h("span", { class: "mark" }, "用时 " + round.asked[at].seconds + " 秒") : null, LOOK && item.done && round.asked[at] ? h("span", { class: "mark code" }, round.asked[at].id) : null), h("h2", {}, words[0])];
@@ -925,7 +1055,7 @@
     fill("ask", list).classList.toggle("answered", Boolean(item.done)); gate();
   }
   function view(i) {
-    at = i; round.top = Math.max(round.top || 0, i); blank(); cursor = round.items[i].q.ev.length;
+    at = i; round.top = Math.max(round.top || 0, i); blank(); paused = null; cursor = round.items[i].q.ev.length;
     screen("play"); drawDuel(); drawTable(); drawAsk();
   }
   function itemOf(x) { return { q: x.question, a: x.truth, mine: x.answer, points: x.points, machine: x.machinePoints, passed: x.passed, gain: x.gain, counted: x.counted, out: x.out, expected: x.expected, grade: x.grade, odds: x.odds, chances: x.chances, why: x.why, later: x.later, team: x.team || 1, dead: x.dead || [], done: true }; }
@@ -958,7 +1088,7 @@
   function reopen(id, from, lost) { return api.round(id).then(function (r) { round = adopt(r.over); cameFrom = from; finish(); }, lost); }
   function submit() {
     if (!chosen || busy || lostNow().length) return;
-    send(api.answer, { answer: chosen, hold: true }).then(function () { blank(); note = ""; cursor = round.items[at].q.ev.length; drawDuel(); drawTable(); drawAsk(); bring(); }, function () { /* 已经写在页面上 */ });
+    send(api.answer, { answer: chosen, hold: true }).then(function () { blank(); note = ""; paused = null; cursor = round.items[at].q.ev.length; drawDuel(); drawTable(); drawAsk(); bring(); }, function () { /* 已经写在页面上 */ });
   }
   function pass() {
     if (!round.passesLeft || busy || round.items[at].done || lostNow().length) return;
@@ -1112,34 +1242,34 @@
       h("section", { class: "panel" }, h("h3", {}, "第二步：没排除的筋还剩几条", h("small", {}, "只看无筋的数牌，自己那条筋也还没排除的；四、五、六要两边都没排除")), [["riichi", "立直家"], ["open", "听了牌的副露家"]].map(function (side) { return [h("h4", {}, side[1]), table(["没排除的筋", "四、五、六", "三、七", "二、八", "一、九"], K[side[0]].live.map(function (x) { return [x.name].concat(x.rates.map(pc)); }), "wide")]; })),
       h("section", { class: "panel" }, h("h3", {}, "第三步、第四步：各条线索值多少"), h("p", { class: "tier-key" }, h("span", { class: "big" }, "差别大，先记"), h("span", { class: "mid" }, "差别小一些，有空再记"), h("span", { class: "none" }, "影响较小，先看别的"), h("i", { class: "up" }, "橙色：更危险"), h("i", { class: "down" }, "绿色：更安全")), h("p", { class: "muted-line" }, "“有”是有这条线索的铳率，“没有”是拿来比的那一组，是哪一组写在每条旁边。比的是同一类牌、剩的枚数一样、没排除的筋也差不多多的，所以差出来的，大体就是这条线索的份量；换一组来比，会有出入。有的线索单看吓人，这样一比就小了：间四间，副露家单看要危险一些，和条件一样的牌比，就看不出稳定的差别。")),
       side("riichi", "立直家"), side("open", "听了牌的副露家"),
-      h("section", { class: "panel" }, h("h3", {}, "副露家听牌了没有", h("small", {}, "没有人立直、他打过八张以上的时候。按牌型算，没有役、振听的也算听牌")), h("h4", {}, "看最后一次手切以后，他又摸切了几张", h("small", {}, "吃碰以后打的那张算手切")), table(["", "上一张就是手切", "1 张", "2 张", "3 张", "4 张", "5 张以上"], T.still.map(function (list, i) { return [calls[i]].concat(list.map(function (x) { return Math.round(x[0]) + "%"; })); }), "wide"),
+      h("section", { class: "panel" }, h("h3", {}, "副露家听牌了没有", h("small", {}, "没有人立直、他打过八张以上的时候。按牌型算，没有役、振听的也算听牌")), h("h4", {}, "看最后一次手切以后，他又摸切了几张", h("small", {}, "吃碰以后打的那张算手切")), table(["", "最近一张就是手切", "1 张", "2 张", "3 张", "4 张", "5 张以上"], T.still.map(function (list, i) { return [calls[i]].concat(list.map(function (x) { return Math.round(x[0]) + "%"; })); }), "wide"),
         h("h4", {}, "看他一共打了几张"), table(["", "8、9 张", "10 到 12 张", "13 到 16 张", "17 张以上"], T.turn.map(function (list, i) { return [calls[i]].concat(list.map(function (x) { return Math.round(x[0]) + "%"; })); }), "wide"),
-        h("p", { class: "muted-line" }, "两样一起看，差得更多：副露 1 次、打过 17 张以上的，上一张就是手切的 " + Math.round(T.both[0][3][0]) + "% 听牌，又摸切 5 张以上的 " + Math.round(T.both[0][3][5]) + "%。")));
+        h("p", { class: "muted-line" }, "两样一起看，差得更多：副露 1 次、打过 17 张以上的，最近一张就是手切的 " + Math.round(T.both[0][3][0]) + "% 听牌，又摸切 5 张以上的 " + Math.round(T.both[0][3][5]) + "%。")));
   }
-  /* 一轮打完：和机器队选得不一样、机会又差得多的，最要紧的那条线索是哪一类，归到一起数一数，点得回那一题 */
+  /* 一轮打完：和机器队选得不一样、机会又差 3 个百分点以上的，最要紧的那条线索是哪一类，归到一起数一数，点得回那一题 */
   function lessonsEl() {
     var by = {}, n = 0, apart = [];
     if (!Y) return null;
     /* 只数您没中、而且数出来的也站在机器队那一边的。数出来偏向您选的，是两边看法不同，不能算您的短处 */
     round.items.forEach(function (item, i) {
       var q = item.q, gap, name;
-      if (item.passed || !item.a || !item.why || q.mode === "multi" || !item.odds || item.points >= C.fullOf(q.mode) || item.odds.mine >= 0.75 * item.odds.best || item.mine === item.a.machine) return;
+      if (item.passed || !item.a || !item.why || q.mode === "multi" || !item.odds || item.points >= C.fullOf(q.mode) || item.mine === item.a.machine || item.odds.top || shortfall(item).near) return;
       if (item.dead.length) name = "选了现物、和不了的牌"; else if (whyNot(q, item, item.mine)) name = "照牌理就不可能的";
-      else { gap = gapOf(item, item.a.machine, item.mine); if (!gap) return; if (gap.lean < 0) { apart.push(i); return; } if (!gap.lean || !gap.to.length) return; name = CLUES[gap.to[0].name] || ""; }
-      n += 1; if (name) (by[name] = by[name] || []).push(i);
+      else { gap = gapOf(item, item.a.machine, item.mine); if (!gap) return; if (gap.lean < 0) { apart.push(i); return; } if (!gap.lean || !gap.main) return; name = CLUES[gap.main.name]; }
+      if (!name) return; n += 1; (by[name] = by[name] || []).push(i);
     });
-    var list = Object.keys(by).sort(function (a, b) { return by[b].length - by[a].length; }).slice(0, 5);
+    var kinds = Object.keys(by).length, list = Object.keys(by).sort(function (a, b) { return by[b].length - by[a].length; }).slice(0, 5);
     if (!list.length) return null;
-    return h("section", { class: "panel lessons" }, h("h3", {}, "这一轮，差在哪几类线索", h("small", {}, "没中，数出来的和机器队又都觉得有好得多的，" + n + " 题")), h("ol", {}, list.map(function (name) { return h("li", {}, h("b", {}, name), h("span", {}, by[name].map(function (i) { return h("button", { type: "button", class: "to-item", on: { click: function () { note = ""; view(i); } } }, "第 " + (i + 1) + " 题"); }))); })), apart.length ? h("p", { class: "muted-line" }, "第 " + apart.map(function (i) { return i + 1; }).join("、") + " 题，数出来的更偏向您选的，机器队和它看法不一样，没有算进来。") : null, h("p", { class: "muted-line" }, "点一题回去，“依据”里写着差在哪。每条线索平均值多少，看大厅的“线索表”。"));
+    return h("section", { class: "panel lessons" }, h("h3", {}, "这一轮，差在哪几类线索", h("small", {}, "没中，数出来的和机器队又都偏向另一个的，" + n + " 题" + (kinds > list.length ? "；题数最多的 " + list.length + " 类" : ""))), h("ol", {}, list.map(function (name) { return h("li", {}, h("b", {}, name), h("span", {}, by[name].map(function (i) { return h("button", { type: "button", class: "to-item", on: { click: function () { note = ""; view(i); } } }, "第 " + (i + 1) + " 题"); }))); })), apart.length ? h("p", { class: "muted-line" }, "第 " + apart.map(function (i) { return i + 1; }).join("、") + " 题，数出来的偏向您选的，和机器队相反，没有算进来。") : null, h("p", { class: "muted-line" }, "点一题回去，“依据”里写着差在哪。每条线索平均值多少，看大厅的“线索表”。"));
   }
   function finish() {
     var s = round.standing, mode = round.mode, gaveUp = round.result === "resigned", passed = round.items.filter(function (item) { return item.passed; }).length;
     var beat = round.items.map(function (item, i) { return !item.passed && !isDropped(i) && item.points > item.machine ? i + 1 : 0; }).filter(Boolean);
     var nothing = !round.items.length /* 一题没答、也没有 pass 过：没有东西可以翻看 */, fair = round.fair, part = fair && fair.n < s.answered, tenths = modesOf(round).indexOf("multi") >= 0 /* 有一点读，比分才有零点几 */, unit = tenths ? " 分" : " 题", me = round.after && round.after.totals[mode], one = function (x) { return (Math.round(10 * x) / 10).toFixed(1); };
     /* 真得了几分、照机会该得几分、差多少。只写您的：机会是机器队估的，拿来量它自己没有意思 */
-    function fairRow(key, name, got, due) { var luck = got - due; return h("tr", { class: key }, h("th", { scope: "row" }, name), h("td", {}, String(Math.round(10 * got) / 10)), h("td", { class: "due" }, one(due)), h("td", { class: luck > .05 ? "up" : luck < -.05 ? "down" : "" }, Math.abs(luck) < .05 ? "±0" : (luck > 0 ? "+" : "−") + one(Math.abs(luck)))); }
+    function fairRow(key, name, got, due) { var luck = round1(got) - Number(one(due)); return h("tr", { class: key }, h("th", { scope: "row" }, name), h("td", {}, String(Math.round(10 * got) / 10)), h("td", { class: "due" }, one(due)), h("td", { class: luck > .05 ? "up" : luck < -.05 ? "down" : "" }, Math.abs(luck) < .05 ? "±0" : (luck > 0 ? "+" : "−") + one(Math.abs(luck)))); }
     function fairWords() {
-      var gap = fair.best - fair.mine, close = gap < .04 * fair.best;
+      var gap = fair.best - fair.mine, close = gap < .04 * fair.best || one(fair.best) === one(fair.mine);
       return (close ? "您几乎每题都选了机会最大的答案，和机器队一样好。" : "您选的这些，照机会平均该得 " + one(fair.mine) + unit + "，每题都选机会最大的该得 " + one(fair.best) + unit + "。") + "多得少得，一轮里多半是手气；要是一直比该得的多，就是您看出了机器队没看出来的东西，题数越多，积分里算得越多。";
     }
     $("result").replaceChildren(h("div", { class: "final" },
@@ -1437,9 +1567,9 @@
     return h("section", { class: "panel how-points scoring" }, h("h3", {}, "分是怎么算的"),
       h("p", { class: "lead" }, "看机会，不只看对错。"),
       h("ol", {},
-        h("li", {}, h("b", {}, "每个答案都有一个机会："), "照场上的线索，它是对的可能性有多大。拿铳牌来说，现物是 0；单项填空里最好的那一张，常常也只有两三成。"),
+        h("li", {}, h("b", {}, "每个答案都有一个机会："), "机器队照场上的线索估，它是对的可能性有多大。拿铳牌来说，现物是 0；单项填空里最好的那一张，常常也只有两三成。"),
         h("li", {}, h("b", {}, "照牌理不可能的，一律是 0："), "把他的手牌照副露和看得见的牌一副一副配出来，配不出来的点数、做不成的役、和不了的牌，选了就和选现物一样扣，机器队也不会选。几个机会放在一起也要说得通：配得出一批真手牌，正好得出您看到的这几个数。"),
-        h("li", {}, h("b", {}, "您选的比最好的差多少机会，就扣多少。"), "选了最好的，没中也不扣这一份；答对了，不管机会大小，这一份都拿满。一点读只对了一部分的，得了几成分，就少扣几成。"),
+        h("li", {}, h("b", {}, "您选的比最好的差得越多，扣得越多。"), "选了最好的，没中也不扣这一份；答对了，不管机会大小，这一份都拿满。一点读只对了一部分的，得了几成分，就少扣几成。"),
         h("li", {}, h("b", {}, "再看一点真中没中。"), "这一份手气重，刚开始只占一成；答得越多占得越重，300 题占一半。")),
       h("table", {}, h("caption", {}, "同一道单项填空，最好的那张有 " + percent(item.high) + "。一个 1500 分的人答到第 " + at + " 题，没中："),
         h("thead", {}, h("tr", {}, ["您选的", "机会", "加减"].map(function (word) { return h("th", { scope: "col" }, word); }))),
@@ -1452,22 +1582,22 @@
         "和机器队比，只看同样的题谁真的答对得多，真牌说了算。"]),
       ask("答完看到的百分比，就是铳率吗？", [
         "立直的单项填空、一点读：可以。估的就是这一刻把这张打出去，被他荣和的机会，只算他一家。",
-        "副露的单项填空、一点读：是他听牌时的铳率。牌桌上不知道他听没听，要打折，看他副露几次、打过几张、最近又摸切了几张。副露 1 次、打过 10 到 12 张的，上一张是手切的平均 " + HEARD[0][1][0] + "% 听牌，又摸切 5 张以上的 " + HEARD[0][1][5] + "%；打过 17 张以上的，是 " + HEARD[0][3][0] + "% 和 " + HEARD[0][3][5] + "%。副露 3 次的八成到九成多；副露 4 次的只剩一张暗牌，一定听着。答完题点“看解释”，里面写着和那一家同样情形的人平均几成听牌。",
+        "副露的单项填空、一点读：是他听牌时的铳率。牌桌上不知道他听没听，要打折，看他副露几次、打过几张、最近又摸切了几张。副露 1 次、打过 10 到 12 张的，最近一张是手切的平均 " + HEARD[0][1][0] + "% 听牌，又摸切 5 张以上的 " + HEARD[0][1][5] + "%；打过 17 张以上的，是 " + HEARD[0][3][0] + "% 和 " + HEARD[0][3][5] + "%。副露 3 次的八成到九成多；副露 4 次的只剩一张暗牌，一定听着。答完题点“看解释”，里面写着和那一家同样情形的人平均几成听牌。",
         "四选一：不能。题目告诉了您四张里恰好一张是铳牌，所以比牌桌上高：放回牌桌，平均只有这个数的四五成，写着 50% 的，就是 20% 到 25%。",
         "一点读的解释里，最上面写的是“这样选平均得几分”，看的是一组牌；再往下是每张牌单独的机会。两样出自同一份账：他可能听哪几张，一种一种全列出来，各给几成，加起来正好十成。",
-        "别的玩法说的不是铳牌：读手役是他和出来有这个役的机会，读手牌是他手里有这种牌的机会，读打点是正好付这么多的机会。四选一、判断题的几个数加起来是 100%。"]),
+        "别的玩法说的不是铳牌：读手役是他这一手听牌带这个役的机会，读手牌是他手里有这种牌的机会，读打点是正好付这么多的机会。四选一、判断题的几个数加起来是 100%。"]),
       ask("这些百分比准不准？", [
         !checked("multi", "riichi") ? "要看是哪一队机器估的。现在这份题库没有写拿真结果核对过的数。" : ("合起来很准。拿现在场上的一点读查，给哪一题定数，都没有用到那一题的答案。立直家：" + checked("multi", "riichi") + "。副露家：" + checked("multi", "open") + "。"),
-        "单独一张没有那么细：换一个读法来看，同一张牌差两三个百分点是常事。所以前后两名只差一点的，当成一样就行。",
+        "单独一张没有那么细：换一套读牌程序来估，同一张牌差两三个百分点是常事。所以前后两名只差一点的，当成一样就行。",
         "立直的题本来就没有多少可读的" + (top ? "：单项填空里排第一的那张，真中的也只有 " + percent(top.riichi[1]) + "；副露的有 " + percent(top.open[1]) + "。" : "，副露的多一些。")]),
-      ask("选了现物为什么扣这么多？换一张别的不可能的牌，也扣得差不多？", ["现物的机会是 0，等于把这一题的机会全放掉了。四枚都已经在桌面上的（打出来的、副露掉的、翻开的指示牌），怎么配手牌都和不了的，也是 0。有一枚在您手里的不算：您打出去，他照样可能和。都是 0，扣得就一样多。"]),
+      ask("选了现物为什么扣这么多？换一张别的不可能的牌，也扣得差不多？", ["现物的机会是 0，和最好的差得最多。四枚都已经在桌面上的（打出来的、副露掉的、翻开的指示牌），怎么配手牌都和不了的，也是 0。有一枚在您手里的不算：您打出去，他照样可能和。都是 0，扣得就一样多。"]),
       ask("有的牌明明能选，怎么扣得和现物一样多？", ["能选，不等于有机会。照筋、壁、枚数和手切摸切看，有的牌几乎不可能是铳牌：单项填空" + (fact("rare") ? "每题平均有 " + fact("rare").toFixed(1) + " 种" : "每题都有几种") + "这样的牌，机会不到 2%。和 0 差不了多少，扣得也就差不多。"]),
       ask("都没中，为什么有时扣得多，有时扣得少？", [
         "一看差多少机会，就是上面那张表。",
         "二看这题最好的有多大。同样选现物：" + big("riichi", 1, "立直的题，最好的常常只有 ") + "；" + big("open", 1, "副露的题，最好的常常有 ") + "；" + big("open", 2, "读得出的多、最好的有 ") + "。能读出来的越多的题，分越重。",
         "三看答到第几题。还是这个现物，第 1 题扣 " + lost(1) + "，第 10 题扣 " + lost(10) + "，第 50 题扣 " + lost(50) + "，第 200 题扣 " + lost(200) + "。头几题动得多，是因为还不知道您是什么水平。",
         "四看您现在几分。都是第 20 题选了这个现物，" + [1, 0, -2].map(same).join("，") + "：分高的人平时选得好，选偏一次就差得多。"]),
-      ask("没中怎么还加分？", ["因为您选的就是机会最大的那张，没中是手气。头几十题里还会加几分；答得多了，真中没中占得重，就要扣几分。"]));
+      ask("没中怎么还加分？", ["因为您选的就是机会最大的那张，选得好不好这一份拿满了。头几十题里，它比没中扣的还多，所以会加几分；答得多了，真中没中占得重，就要扣几分。"]));
   }
   /* 玩法和题型：各问什么、怎么算对。只说怎么算，不说题是照什么挑的 */
   function kindsRule() {
@@ -1475,13 +1605,13 @@
     return h("section", { class: "panel how-points new-kinds" }, h("h3", {}, "玩法和题型"),
       h("p", { class: "lead" }, "玩法是读什么，题型是怎么答，两样分开选。"),
       h("ul", {}, [
-        ["读铳牌", "他荣和得了的牌。四选一：四张里有且仅有一张是铳牌。单项填空：选一张，是铳牌就算对，他听几张都一样。一点读：可以选几张，选中几成得几成，每选错一张扣三成。"],
+        ["读铳牌", "他荣和得了的牌。四选一：四张里有且仅有一张是铳牌。单项填空：选一张，是铳牌就算对，他听几张都一样。一点读：可以选几张，选中几成得几成，每选错一张扣三成，最少 0 分。"],
         ["读听牌", "都按牌型算，不管有没有役。四选一：听牌、一向听、两向听、三向听以上。判断题：两家里有且仅有一家听牌，是谁。"],
       ].concat(!all ? [] : [
         ["读手役", "他已经听牌。单项填空：选一个，他荣和时有这个役就算对；听几张的，随便哪张和出来有都算，有几个役的，选中一个就行。一个都没有的算“其他”，形式听牌也在里面。宝牌不算役，役满的手不出。判断题：把他暗手里别门的数牌全扔掉，离听牌也不会变远，染手就是真的；要靠别门的数牌凑搭子、做雀头，就是假的。"],
         ["读手牌", "他的暗手，副露不算。四选一：四种里有且仅有一种在他手里。单项填空：选一种，他有就算对。红 5 和普通的 5 算同一种。"],
         ["读山存量", "没露面的牌，减掉别家三家手里的，剩下的就在牌山里，王牌也算。"],
-        ["读打点", "题里写明的那张打给他，他荣和正好收多少。宝牌、赤牌都算，本场不算；没有切上满贯。单项填空：万、千、百三位自己填，填什么都收，不对就算错。"],
+        ["读打点", "题里写明的那张打给他，他荣和正好收多少。宝牌、赤牌都算，本场不算；没有切上满贯，役满的手不出。单项填空：万、千、百三位自己填，填什么都收，不对就算错。"],
         ["筹划中", "读鸣牌，" + SOON.calls.text.replace(/。$/, "") + "；读攻防，" + SOON.stance.text.replace(/。$/, "") + "。位置先留着，还没有题，综合里也不出。"],
       ]).map(function (x) { return h("li", {}, h("b", {}, x[0] + "："), x[1]); }),
         !all ? null : [h("li", {}, h("b", {}, "算积分："), "六种玩法都算，算法一样。"),

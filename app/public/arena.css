@@ -374,7 +374,7 @@ button.pip { cursor: pointer; }
 .cell:disabled { cursor: default; }
 .versus { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 .versus th, .versus td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; }
-.versus th:first-child { text-align: left; font-weight: 600; color: var(--muted); }
+.versus th:first-child { text-align: left; font-weight: 600; color: var(--muted); white-space: normal; } /* 最窄的手机上折行，不把整页撑宽 */
 .gap-of .pull { margin-top: 8px; }
 .gap-of .pull ul { margin: 4px 0 0; padding-left: 18px; }
 .gap-of .pull li { margin: 3px 0; line-height: 1.55; }
@@ -612,7 +612,7 @@ table.facts-of { display: table; width: 100%; border-collapse: collapse; font-va
 .grounds { --up: #c2561c; --down: #1f7a63; display: grid; gap: 12px; padding: 13px 14px 14px; border: 1px solid var(--line); border-radius: 12px; }
 [data-theme="dark"] .grounds { --up: #f0955c; --down: #6fc7a8; }
 .uncounted { margin: 0; color: var(--muted); font-size: 14px; font-weight: 700; }
-.keys p small { margin-left: 8px; }
+.keys p small { display: block; }
 #groundsBox:empty { display: none; }
 .grounds h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 16px; }
 .grounds small { color: var(--muted); font-size: 13px; font-weight: 700; }
@@ -639,7 +639,8 @@ table.facts-of { display: table; width: 100%; border-collapse: collapse; font-va
 .clue:hover, .clue:focus { outline: none; background: color-mix(in srgb, var(--focus) 22%, var(--panel)); }
 .clue .say { font-size: 14.5px; font-weight: 700; line-height: 1.6; }
 .clue > b { align-self: end; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.clue > b em { margin-right: 4px; font-size: 14px; }
+.clue > b em { margin: 0 4px; font-size: 14px; }
+.clue > b small { font-size: 13px; font-variant-numeric: tabular-nums; }
 .clue .bar { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .clue .bar i { display: block; height: 100%; border-radius: 4px; background: var(--fill); }
 .clue small { grid-column: 1 / -1; }
@@ -648,6 +649,10 @@ table.facts-of { display: table; width: 100%; border-collapse: collapse; font-va
 .team-says p { margin: 0; font-size: 14.5px; line-height: 1.7; }
 .team-says .final { display: flex; justify-content: space-between; gap: 12px; font-weight: 800; }
 .team-says .final b { font-size: 19px; font-variant-numeric: tabular-nums; }
+/* 亮了也看不见的时候（手机上牌桌在上面，或者牌桌停在前面某一步）：带到牌桌那里去，再带回来 */
+.to-table { grid-column: 1 / -1; justify-self: start; min-height: 38px; margin-top: 3px; padding: 6px 13px; border: 1.5px solid var(--accent); border-radius: 9px; background: var(--panel); color: var(--accent-dark); font: inherit; font-size: 14px; font-weight: 800; line-height: 1.5; text-align: left; cursor: pointer; }
+.keys li:has(.to-table) { flex-wrap: wrap; }
+.way-back { position: fixed; bottom: calc(84px + env(safe-area-inset-bottom)); left: 50%; z-index: 9; min-height: 44px; padding: 8px 20px; border: 0; border-radius: 22px; background: var(--fill); color: #fff; font: inherit; font-size: 15px; font-weight: 800; box-shadow: 0 6px 20px rgba(0,0,0,.3); transform: translateX(-50%); cursor: pointer; }
 .keys { display: grid; gap: 6px; }
 .keys p { margin: 0; font-size: 14.5px; font-weight: 800; }
 .keys ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
