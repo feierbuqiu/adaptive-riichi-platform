@@ -19,8 +19,7 @@ This repository has the web application, tools, and deployment templates. It
 does not include any private question banks, answer keys, question images, user
 data, exports, databases, backups, or secrets.
 
-The machine team and its weights are not included yet. The research behind them
-is still in progress, and they may be added later.
+The machine team and its weights are not included yet; they may be added later.
 
 When running your own instance, you supply your own question banks and config at
 runtime via environment variables and read-only mounts, using the formats
