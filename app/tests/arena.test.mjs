@@ -1798,7 +1798,7 @@ async function walk(page, settle, newer = 0) {
     assert.ok(rows.some((x) => x.classList.contains("hit")));
     // and what the number means: a deal-in rate only against a riichi and with every tile to choose from
     const read = $("#ask .ranks .read").textContent, riichi = !/听牌了。/.test($("#ask h2").textContent); // somebody who has declared riichi needs no "he is tenpai"
-    assert.match(read, theme !== "读铳牌" && theme !== "读听牌" ? /^这个数怎么读？/ : few === 4 && theme === "读听牌" ? /^这个数怎么读？这些题里真听牌的不多，牌桌上不是：和他一样副露 1 次、打过 [\d、到 ]+ 张、(最后一次手切以后又摸切了 \d 张(以上)?的|上一张就是手切的)，平均 \d+% 真的听牌/ : few ? (few === 4 ? /^比实战的铳率高，怎么读？不能当铳率看。.*平均只有这里的四五成/ : /^这个数怎么读？/) : riichi ? /^可以当铳率看吗？可以.*被他荣和的机会/ : /^这是他听牌时的铳率.*牌桌上的铳率比这里低。和他一样副露 1 次、打过 [\d、到 ]+ 张、(最后一次手切以后又摸切了 \d 张(以上)?的|上一张就是手切的)，平均 \d+% 真的听牌；眼前这一家像不像听牌/);
+    assert.match(read, theme !== "读铳牌" && theme !== "读听牌" ? /^这个数怎么读？/ : few === 4 && theme === "读听牌" ? /^这个数怎么读？这些题里真听牌的不多，牌桌上不是：和他一样副露 1 次、打过 [\d、到 ]+ 张、(最后一次手切以后又摸切了 \d 张(以上)?的|上一张就是手切的)，平均 \d+% 真的听牌/ : few ? (few === 4 ? /^比实战的铳率高，怎么读？不能当铳率看。.*平均只有这个数的四五成/ : /^这个数怎么读？/) : riichi ? /^可以当铳率看吗？可以.*被他荣和的机会/ : /^这是他听牌时的铳率.*牌桌上的铳率比这里低。和他一样副露 1 次、打过 [\d、到 ]+ 张、(最后一次手切以后又摸切了 \d 张(以上)?的|上一张就是手切的)，平均 \d+% 真的听牌；眼前这一家像不像听牌/);
     assert.doesNotMatch(read, /undefined|NaN/);
   };
   let earned = 0;
@@ -2076,10 +2076,10 @@ test("the page and the kinds without scoring: what is asked, how the answer is e
   // reading, answering, the question, how many options, how the answer is explained, how many hands are opened, the first option, how many are right
   const SAID = [
     ["读手役", "单项填空", /^上家听牌了。他有哪个役？$/, 18, /^荣和三色同顺、宝牌 1，2 翻 30 符，2000 点$/, 1, /^断幺$/, 2],
-    ["读手役", "判断题", /^上家真在做染手吗？$/, 2, /^他暗手里别门的数牌有 8 张，扔掉就离听牌更远了，是假的。$/, 1, /^假的只是看着像$/, 1],
+    ["读手役", "判断题", /^上家真在做染手吗？$/, 2, /^他暗手里索子以外的数牌有 8 张：1万、1万、1万、3筒、4筒、6筒、7筒、8筒。全扔掉，离听牌就更远了，是假的。$/, 1, /^假的只是看着像$/, 1],
     ["读手牌", "四选一", /^(下家|上家)暗手里有哪一种？$/, 4, /^他有 3 张，另外三种一张都没有。$/, 1, /^$/, 1],
     ["读手牌", "单项填空", /^上家暗手里有哪种牌？$/, 34, /^(他有 \d 张。){0,2}$/, 1, /^$/, 0],
-    ["读山存量", "四选一", /^哪一种牌在牌山里剩得最多？$/, 4, /^牌山下家对家上家(\d 枚[\d·]{3}){4}$/, 3, /^$/, 1],
+    ["读山存量", "四选一", /^哪一种牌在牌山里剩得最多？$/, 4, /^牌山（连王牌）下家对家上家(\d 枚[\d·]{3}){4}$/, 3, /^$/, 1],
     ["读打点", "四选一", /^(假如您摸到一张 2筒 打出去|假如您把手里的 7筒 打出去)，被上家荣和，要付多少？$/, 4, /^荣和三色同顺、宝牌 1，2 翻 30 符，2000 点$/, 1, /^1000 点$/, 1],
     ["读打点", "单项填空", /^(假如您摸到一张 2筒 打出去|假如您把手里的 7筒 打出去)，被上家荣和，要付多少？$/, 30, /^荣和三色同顺、宝牌 1，2 翻 30 符，2000 点$/, 1, /^0$/, 1],
   ], fought = {};
@@ -2478,47 +2478,106 @@ test("the evidence says who let the suji pass, and when: after a riichi his own 
   const his = said([...reach, ["t", 2], ["d", 2, "9p", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"], ["d", 0, "4z", 1], ["t", 1], ["d", 1, "7s", 1], ["t", 2], ["d", 2, "1s", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "2z"]], "7p"); // nothing about 7p has passed
   assert.match(his.cls.say, /^无筋的 7筒$/);
   const drawn = said([...reach, ["t", 2], ["d", 2, "9p", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"], ["d", 0, "4z", 1], ["t", 1], ["d", 1, "5s", 1], ["t", 2], ["d", 2, "2z", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "2z"]], "2s");
-  assert.match(drawn.cls.say, /^筋牌 2索（5索 过了）$/); assert.equal(drawn.suji.l, 4); assert.match(drawn.suji.say, /^5索 是他立直以后自己摸切的$/); assert.equal(drawn.suji.on.length, 1); assert.deepEqual(drawn.cls.on, drawn.suji.on);
-  const other = said([...reach, ["t", 2], ["d", 2, "5s", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"]], "2s"); assert.equal(other.suji.l, 4); assert.match(other.suji.say, /^5索 是立直以后别家打过、他没和的$/);
-  const early = said([["t", 0, "3z"], ["d", 0, "5s", 0], ...reach.slice(2), ["t", 2], ["d", 2, "9p", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"]], "2s"); assert.match(early.cls.say, /^无筋的 2索$/); // thrown by somebody else before the riichi
+  assert.match(drawn.cls.say, /^筋牌 2索（5索 他打过）$/); assert.equal(drawn.suji.l, 4); assert.match(drawn.suji.say, /^5索 是他立直以后自己摸切的$/); assert.equal(drawn.suji.on.length, 1); assert.deepEqual(drawn.cls.on, drawn.suji.on);
+  const other = said([...reach, ["t", 2], ["d", 2, "5s", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"]], "2s"); assert.equal(other.suji.l, 4); assert.match(other.suji.say, /^5索 是立直以后您的对家打过的$/); assert.match(other.cls.say, /^筋牌 2索（5索 立直以后您的对家打过）$/);
+  const early = said([["t", 0, "3z"], ["d", 0, "5s", 0], ...reach.slice(2), ["t", 2], ["d", 2, "9p", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"]], "2s"); assert.match(early.cls.say, /^无筋的 2索$/); assert.equal(early.cls.note, "5索 您打过，可那是他立直以前，不算过。"); // thrown by somebody else before the riichi
 });
 
 test("after a riichi the evidence counts his discards up to the declaration tile, and says so: what lies on the table does not contradict it", () => {
   // 5p is the tile he declared with, 6p one he drew and threw away afterwards; of the characters he threw one before and one after
   const q = spot({ sit: "riichi", ev: [["t", 0, "7p"], ["d", 0, "9s", 0], ["t", 1], ["d", 1, "8m", 0], ["t", 2], ["d", 2, "5z", 0], ["t", 3], ["d", 3, "2m", 0], ["t", 0, "3z"], ["d", 0, "7z", 0], ["t", 1], ["r", 1], ["d", 1, "5p", 0], ["a", 1], ["t", 2], ["d", 2, "9s", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"], ["d", 0, "4z", 1], ["t", 1], ["d", 1, "6p", 1], ["t", 2], ["d", 2, "2z", 1], ["t", 3], ["d", 3, "3m", 1], ["t", 0, "2z"], ["d", 0, "2z", 1], ["t", 1], ["d", 1, "9m", 1], ["t", 2], ["d", 2, "2z", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "1z"]] });
-  const f = why.facts(q, "7p"); assert.match([f.broke.say, f.broke2.say].join(), /5筒、6筒，宣言牌以前他都没打过/); assert.match(f.hons.say, /^到宣言牌为止，字牌他一张都没打过$/); assert.match(f.good.say, /^还没排除的筋里，搭子他宣言牌以前没拆过、还凑得出 4 种以上的，/); assert.match(why.facts(q, "7m").suit.say, /^到宣言牌为止，万子他打过 1 张$/);
-  const held = (tile) => why.facts({ ...q, mode: "held" }, tile); assert.match(held("6p").same.say, /^到宣言牌为止，他没打过它$/); assert.match(held("4p").beside.say, /5筒 他立直时的最后三张里打过/); assert.match(held("8m").suit.say, /^到宣言牌为止，万子他打过 1 张$/);
-  assert.match(why.facts(spot(), "6p").good.say, /^还没排除的筋里，他副露以后上家没有打过、搭子他也没拆过、还凑得出 4 种以上的，/); // an open hand: up to now, nothing to add
+  const f = why.facts(q, "7p"); assert.match([f.broke.say, f.broke2.say].join(), /5筒、6筒，宣言牌以前他都没打过/); assert.match(f.hons.say, /^到宣言牌为止，字牌他一张都没打过$/); assert.match(f.good.say, /^两头没过的筋里，中间两张宣言牌以前他都没打过、还凑得出 4 种以上的，还剩 10 条$/); assert.equal(f.good.note, "两头过没过，只算他自己打过的，和他立直以后别家打过的。5筒 是宣言牌，不算在“打过”里。"); assert.match(f.broke2.say + f.broke.say, /（5筒 是宣言牌）/); assert.match(why.facts(q, "7m").suit.say, /^到宣言牌为止，万子他打过 1 张$/);
+  const held = (tile) => why.facts({ ...q, mode: "held" }, tile); assert.match(held("6p").same.say, /^到宣言牌为止，他没打过它$/); assert.match(held("4p").beside.say, /5筒 他立直前最后三张里（连宣言牌）打过/); assert.match(held("8m").suit.say, /^到宣言牌为止，万子他打过 1 张$/);
+  assert.match(why.facts(spot(), "6p").good.say, /^两头没过的筋里，中间两张他都没打过、两头您（他的上家）也没打过、还凑得出 4 种以上的，/); assert.match(why.facts(spot(), "6p").good.note, /^两头过没过，只算他自己打过的，和他最后一次手切以后别家打过的。他的上家打过的，另从他第一次副露以后算；被他吃碰走的不算。$/); // an open hand: up to now, nothing to add
 });
 
 test("four melds leave one tile: he is tenpai whatever the averages say, and the page says that", async () => {
   const ev = [["t", 0, "9s"], ["d", 0, "9s", 1], ["t", 1], ["d", 1, "1z", 0], ["t", 2], ["d", 2, "2s", 0], ["c", 3, "2s", ["3s", "4s"], 2], ["d", 3, "9m", 0], ["t", 0, "2z"], ["d", 0, "5z", 0], ["t", 1], ["d", 1, "8s", 0], ["t", 2], ["d", 2, "6s", 0], ["c", 3, "6s", ["7s", "8s"], 2], ["d", 3, "4z", 0], ["t", 0, "9p"], ["d", 0, "9p", 1], ["t", 1], ["d", 1, "3z", 0], ["t", 2], ["d", 2, "3m", 0], ["c", 3, "3m", ["4m", "5m"], 2], ["d", 3, "4z", 0], ["t", 0, "9p"], ["d", 0, "9p", 1], ["t", 1], ["d", 1, "3z", 0], ["t", 2], ["d", 2, "6p", 0], ["c", 3, "6p", ["7p", "8p"], 2], ["d", 3, "2z", 0], ["t", 0, "7z"]];
   const items = Array.from({ length: 30 }, (_, n) => { const x = drawable("four", "open", n); x.q.ev = ev; Object.assign(x.a, { hands: { 3: ["2p"] }, waits: { 3: ["2p"] }, ron: { 3: ["2p"] } }); return x; }), { page, press, find } = await playing(items, "四选一"), { $, $$ } = page;
-  await press($$("#ask .opt")[0]); await press(find(/开牌/)); const read = $("#ask .ranks .read").textContent; assert.match(read, /平均只有这里的四五成。他副露了四组，手里只剩一张，一定听着，不用再打折/); assert.doesNotMatch(read, /真的听牌|不一定听牌/);
+  await press($$("#ask .opt")[0]); await press(find(/开牌/)); const read = $("#ask .ranks .read").textContent; assert.match(read, /平均只有这个数的四五成，写着 50% 的，就是 20% 到 25%。他副露了四组，手里只剩一张，一定听着，不用再打折/); assert.doesNotMatch(read, /真的听牌|不一定听牌/);
 });
 
 test("whether a tile an open hand let pass rules out the suji depends on his yaku: a 1 or 9 does not when his melds are all from 2 to 8", () => {
   // the 1 of bamboos passes after his last change of hand, he discards a drawn tile, and the 4 is asked about
   const told = (call, hand, passed = "1s", ask = "4s", late = false) => why.facts(spot({ ev: [["t", 0, "7p"], ["d", 0, "9s", 0], ["t", 1], ["d", 1, "8p", 0], ["t", 2], ["d", 2, call[1][2], 0], ...call.slice(1), ["d", 1, hand, 0], ["t", 2], ["d", 2, late ? "6z" : passed, 0], ["t", 3], ["d", 3, "6z", 0], ["t", 0, "2z"], ["d", 0, "6z", 0], ["t", 1], ["d", 1, "9m", 1], ["t", 2], ["d", 2, late ? passed : "3z", 1], ["t", 3], ["d", 3, "2m", 0], ["t", 0, "1z"]] }), ask);
   const simples = [0, ["p", 1, "5m", ["5m", "5m"], 2]], dragon = [0, ["p", 1, "5z", ["5z", "5z"], 2]], nines = [0, ["p", 1, "9p", ["9p", "9p"], 2]];
-  const a = told(simples, "7z"); assert.equal(a.fan.l, 2); assert.equal(a.cls.l, 10); assert.match(a.cls.say, /^半筋的 4索（1索 过了）。可是他副露全是二到八，多半做断幺，1索 打出来的时候多半没有役、和不了：它过了，不等于他不听这条筋$/);
-  const b = told(dragon, "7m"); assert.equal(b.fan.l, 1); assert.match(b.cls.say, /^半筋的 4索（1索 过了）$/); // a value triplet: any tile will do for him
-  const c = told(nines, "7m"); assert.equal(c.fan.l, 3); assert.match(c.cls.say, /^半筋的 4索（1索 过了）$/); assert.match(told(nines, "7m", "5s", "2s").cls.say, /^筋牌 2索（5索 过了）。可是他没碰役牌、断幺也做不成，可能只有一头有役：5索 过了，不等于他不听这条筋$/);
-  assert.match(told(simples, "7z", "5s", "2s").cls.say, /^筋牌 2索（5索 过了）$/); // from 2 to 8 it holds for him too
-  const none = why.facts(spot({ hand: ["1m", "1m", "4m", "5m", "9m", "2p", "3p", "7p", "2s", "2s", "2s", "2s", "7z"], ev: [["t", 0, "7p"], ["d", 0, "7z", 0], ["t", 1], ["d", 1, "8p", 0], ["t", 2], ["d", 2, "5m", 0], ["p", 1, "5m", ["5m", "5m"], 2], ["d", 1, "7z", 0], ["t", 2], ["d", 2, "1s", 0], ["t", 3], ["d", 3, "6z", 0], ["t", 0, "2z"], ["d", 0, "2z", 1], ["t", 1], ["d", 1, "9m", 1], ["t", 2], ["d", 2, "3z", 1], ["t", 3], ["d", 3, "2m", 0], ["t", 0, "1z"]] }), "4s"); assert.match(none.cls.say, /^半筋的 4索（1索 过了）$/); // all four of the 2 are in sight: there is no 2-3 to wait on 1 and 4 with
-  const now = told(simples, "7z", "1s", "4s", true); assert.match(now.cls.say, /^半筋的 4索（1索 过了）$/); // passed since his last discard: in furiten for this turn, whatever his yaku
+  const a = told(simples, "7z"); assert.equal(a.fan.l, 2); assert.equal(a.cls.l, 10); assert.match(a.cls.say, /^半筋的 4索（1索 您的对家打过，他没和）$/); assert.equal(a.cls.note, "1索 他没和，不等于他不听 1-4索：他像断幺，那时候 1索 不一定和得了。");
+  const b = told(dragon, "7m"); assert.equal(b.fan.l, 1); assert.match(b.cls.say, /^半筋的 4索（1索 您的对家打过，他没和）$/); assert.equal(b.cls.note, ""); // a value triplet: any tile will do for him
+  const c = told(nines, "7m"); assert.equal(c.fan.l, 3); assert.equal(c.cls.note, "1索 他没和，不等于他不听 1-4索：他没碰役牌，断幺也做不成，那时候 1索 不一定有役。"); assert.equal(told(nines, "7m", "5s", "2s").cls.note, "5索 他没和，不等于他不听 2-5索：他没碰役牌，断幺也做不成，那时候 5索 不一定有役。");
+  assert.deepEqual([told(simples, "7z", "5s", "2s").cls.say, told(simples, "7z", "5s", "2s").cls.note], ["筋牌 2索（5索 您的对家打过，他没和）", ""]); // from 2 to 8 it holds for him too
+  const none = why.facts(spot({ hand: ["1m", "1m", "4m", "5m", "9m", "2p", "3p", "7p", "2s", "2s", "2s", "2s", "7z"], ev: [["t", 0, "7p"], ["d", 0, "7z", 0], ["t", 1], ["d", 1, "8p", 0], ["t", 2], ["d", 2, "5m", 0], ["p", 1, "5m", ["5m", "5m"], 2], ["d", 1, "7z", 0], ["t", 2], ["d", 2, "1s", 0], ["t", 3], ["d", 3, "6z", 0], ["t", 0, "2z"], ["d", 0, "2z", 1], ["t", 1], ["d", 1, "9m", 1], ["t", 2], ["d", 2, "3z", 1], ["t", 3], ["d", 3, "2m", 0], ["t", 0, "1z"]] }), "4s"); assert.deepEqual([none.cls.say, none.cls.note], ["半筋的 4索（1索 您的对家打过，他没和）", ""]); // all four of the 2 are in sight: there is no 2-3 to wait on 1 and 4 with
+  const now = told(simples, "7z", "1s", "4s", true); assert.deepEqual([now.cls.say, now.cls.note], ["半筋的 4索（1索 您的对家打过，他没和）", ""]); // passed since his last discard: in furiten for this turn, whatever his yaku
+});
+
+// He (seat 1) throws `his`, one a turn: "4p*" is a drawn tile thrown at once, "4p!" is thrown with a riichi, "4p<5z" after calling
+// that tile from the player before him. The others throw honours and tiles of other suits; `theirs` puts a tile of theirs in place: { "seat turn": tile }.
+const turns = (his, theirs = {}, extra = {}) => {
+  const ev = [], spare = "1z 2z 3z 4z 6z 7z 1z 2z 3z 4z 6z 7z 1z 2z 3z 4z 6z 7z 1m 2m 8m 9m 1m 2m 8m 9m 1m 2m 8m 9m 3m 7m 3m 7m".split(" ");
+  his.forEach((move, i) => { const [, tile, kind, call] = /^(\w\w)([*!]?)(?:<(\w\w))?$/.exec(move);
+    for (const seat of [0, 1, 2, 3]) {
+      if (seat !== 1) { const code = seat === 0 && call ? call : theirs[`${seat} ${i + 1}`] || spare.shift(); ev.push(seat ? ["t", seat] : ["t", 0, code], ["d", seat, code, 1]); continue; }
+      if (call) ev.push(["p", 1, call, [call, call], 0]); else ev.push(["t", 1]);
+      if (kind === "!") ev.push(["r", 1]); ev.push(["d", 1, tile, kind === "*" ? 1 : 0]); if (kind === "!") ev.push(["a", 1]);
+    } });
+  return spot({ ev, hand: ["1s", "1s", "4s", "5s", "9s", "1p", "1p", "9p", "9p", "3s", "3s", "7s", "7s"], dora: "9s", sit: his.some((x) => x.endsWith("!")) ? "riichi" : "open", ...extra });
+};
+const thrown = (q, seat, code, turn) => { let n = 0; return q.ev.findIndex((e) => { if (e[0] !== "d" || e[1] !== seat) return false; n += 1; return e[2] === code && (!turn || n === turn); }); };
+
+test("the evidence: a sentence holds for every tile it names, each at its own time, and what lights up is what it speaks of", () => {
+  const q = turns(["3p", "9m<5z", "8m", "2s", "8s", "3p", "4p", "6z", "7z", "1z"]), f = why.facts(q, "5p");
+  assert.equal(f.broke.say, "两面听它，6筒、7筒 这一边，他都没打过"); // the first 3 is early, the 4 came later: not "both early" because one of them was
+  assert.equal(f.broke2.say, "两面听它，3筒、4筒 这一边，3筒 他前五张里打过，4筒 他前五张以后打过"); assert.deepEqual(f.broke2.on, [thrown(q, 1, "3p", 1), thrown(q, 1, "4p")]); // not the second 3, which came later
+  const early = why.facts(turns(["3p", "9m<5z", "4p", "2s", "8s", "9s", "8m", "6z", "7z", "1z"]), "5p").broke2; assert.equal(early.say, "两面听它，3筒、4筒 这一边，他前五张里都打过"); assert.equal(early.on.length, 2);
+  const last = why.facts(turns(["3p", "9m<5z", "8m", "2s", "8s", "9s", "7m", "6z", "4p", "1z"]), "5p").broke2; assert.equal(last.say, "两面听它，3筒、4筒 这一边，3筒 他前五张里打过，4筒 他最近三张里打过");
+  // one ordinary discard from the hand is one, not none; the one after a call does not count
+  const once = why.facts(turns(["3p", "9m<5z", "8m*", "2s*", "8s*", "9s*", "4p*", "6z*"]), "5p"); assert.equal(once.cut1.say, "不算吃碰以后马上打的，他最后一张手切是 3筒"); assert.equal(once.cut2.say, "不算吃碰以后马上打的，他只手切过一张（3筒）"); assert.equal(once.cut2.on.length, 1);
+  assert.equal(why.facts(turns(["9m<5z", "8m*", "2s*"]), "5p").cut2.say, "不算吃碰以后马上打的，他没有手切过");
+  assert.deepEqual([once.still.say, once.still.band, once.still.on.length], ["最后一次手切以后，他又摸切了 6 张", "5 张以上", 6]); // the exact number, with what it was counted together with beside it
+  // after a riichi: early means early, the tile he declared with and what came after it are not "before"
+  const r = why.facts(turns(["3p", "8m", "2s", "8s", "9s", "7m", "4p!", "6p*"]), "5p"); assert.equal(r.broke.say, "两面听它，6筒、7筒 这一边，宣言牌以前他都没打过"); assert.equal(r.broke2.say, "两面听它，3筒、4筒 这一边，3筒 他前五张里打过，4筒 是宣言牌，以前没打过");
+  // a side whose tiles are all in sight is named, and nothing is said of the other
+  const gone = why.facts(turns(["8m", "9m<5z", "4p", "2s"], { "2 1": "4p", "3 1": "4p", "2 2": "4p" }), "5p"); assert.deepEqual([gone.comb.say, gone.comb.band], ["两面听它要的 6筒、7筒，还剩 4 枚、4 枚没见到，能凑 16 种；另一边要的 3筒、4筒，4筒 四枚都见到了，凑不出来", "13 到 16 种"]); assert.equal(gone.broke2.say, "两面听它，3筒、4筒 这一边，4筒 四枚都见到了，凑不出来"); assert.match(gone.broke.say, /^两面听它要的 6筒、7筒，/);
+  // whole hands: no honour thrown at all is said, not "before the first one"; lit are the melds and the discards it speaks of
+  const ready = (his) => why.facts({ ...turns(his), mode: "ready" }, ""); assert.match(ready(["4p", "9m<5s", "6p", "2s"]).offmid.say, /^他还没打过字牌，万子、筒子的三到七已经打了 2 张$/); assert.match(ready(["4p", "9m<5s", "1z", "6p"]).offmid.say, /^他打第一张字牌以前，万子、筒子的三到七已经打了 1 张$/); assert.equal(ready(["1z", "9m<5s", "6p"]).offmid.say, "他第一张打的就是字牌"); assert.equal(ready(["4p", "9m<5s", "1z", "6p*"]).offlast.say, "万子、筒子里，他最后一次手切的是 9万，那以后他一共又打了 2 张牌");
+  const both = turns(["4p", "9m<5s", "8s", "2p<5z"]), h = why.facts({ ...both, mode: "ready" }, ""); assert.equal(h.nsuit.say, "索子副露了 1 组"); assert.deepEqual(h.nsuit.on, [both.ev.findIndex((e) => e[0] === "p")]); assert.deepEqual(h.honp.on, [both.ev.findLastIndex((e) => e[0] === "p")]); assert.equal(why.facts({ ...turns(["4p", "9m<5z", "8s"]), mode: "value", tile: "9p", options: ["1000", "1300", "2000", "2600"] }, "").tsuit.say, "数牌还没有副露"); // no suited meld at all is not "more than one suit"
+  const amount = (tile) => why.facts({ ...turns(["4p", "9m<5s", "8s"]), mode: "value", tile, options: ["1000", "1300", "2000", "2600"] }, "").fan.say; assert.equal(amount("6p"), "副露全是二到八，像断幺"); assert.equal(amount("7z"), "副露全是二到八；打出去的 中 不是，和这张就没有断幺"); // whatever his melds are, this tile ends it
+});
+
+test("the evidence: his neighbour is named from where the reader sits, and what he called himself is not something he let pass", () => {
+  const q = turns(["3p", "9m<5z", "8m", "2s"], { "0 3": "8p", "3 3": "6p" }), say = (me) => why.facts({ ...q, me }, "8p").pass.say;
+  assert.equal(say(0), "他副露以后，您（他的上家）打过它，他没吃也没碰"); assert.equal(say(3), "他副露以后，他的上家（您的下家）打过它，他没吃也没碰"); assert.equal(say(2), "他副露以后，他的上家（您的对家）打过它，他没吃也没碰");
+  assert.equal(why.facts(turns(["3p", "9m<5z", "8m", "2s", "9s"], { "3 3": "6p" }), "6p").pass.say, "他副露以后，您的上家打过它，他没碰；您（他的上家）那以后没打过（他吃碰走的不算）");
+  const took = why.facts(turns(["3p", "9m<5z", "8m", "2s<8p", "9s"]), "8p"); assert.equal(took.pass.say, "他第一次副露以后，别家还没有打过它（他吃碰走的不算）"); // his neighbour threw it, and he called it
+  assert.equal(why.facts(turns(["3p", "9m<5z", "8m", "2s", "9s"], { "0 3": "8p" }), "5p").pass3.say, "和它同筋的 8筒，他副露以后，您（他的上家）打过，他没吃也没碰");
+  assert.match(why.facts(turns(["3p", "9m<5z", "8m<6z", "2s", "9s"]), "8p").pass.say, /^他第一次副露以后，/); // called twice: from the first time on
+  for (const me of [0, 2, 3]) for (const code of ["5p", "8p", "4s", "6z"]) for (const f of Object.values(why.facts({ ...q, me }, code))) if (f && f.say) assert.doesNotMatch(f.say.replace(/您（他的上家）|他的上家（您的[下对]家）/g, ""), /他的[上下对]家|别家打过|(?<!您的)[上下对]家打过/); // who it was is said, and whose neighbour
+});
+
+test("the answer page: a discard that was called lights up where it lies now, a caution stands on a line of its own, and no line contradicts the numbers beside it", async () => {
+  const items = evidenced(Array.from({ length: 30 }, (_, n) => drawable("four", "open", n))), q = items[0].q, from = q.ev.findIndex((e) => e[0] === "c") - 1; assert.equal(q.ev[from][0], "d");
+  const { page, press, find } = await playing(items, "四选一"), { $, $$ } = page; await press($$("#ask .opt")[0]); await press(find(/开牌/)); assert.deepEqual($$(".scene .meld .took").map((x) => x.getAttribute("data-ev")), [String(from)]);
+  // he let the 1 of bamboos pass with nothing but 2 to 8 in his melds
+  const soft = turns(["8p", "7z<5m", "9s*"], { "2 2": "1s" }), cautious = evidenced(Array.from({ length: 30 }, (_, n) => { const x = drawable("four", "open", n); Object.assign(x.q, { ev: soft.ev, hand: soft.hand, dora: soft.dora, target: [1], options: ["4s", "2p", "3m", "6z"] }); Object.assign(x.a, { right: "4s", machine: "4s", hands: { 1: ["2s", "3s"] }, waits: { 1: ["1s", "4s"] }, ron: { 1: ["1s", "4s"] }, far: { 1: 0 } }); return x; })), two = await playing(cautious, "四选一");
+  await two.press(two.page.$$("#ask .opt").find((x) => /4索/.test(x.querySelector(".tile").getAttribute("title")))); await two.press(two.find(/开牌/)); const row = two.page.$$("#ask .clue")[0]; assert.equal(row.querySelector(".say").textContent, "半筋的 4索（1索 您的对家打过，他没和）"); assert.equal(row.querySelector(".but").textContent, "1索 他没和，不等于他不听 1-4索：他像断幺，那时候 1索 不一定和得了。开牌看得到：他听着 1索，那时候没有和。"); // the hand is open by now, and it shows that he was waiting on it
+  // twice the limit hand: 64000 is what a child's hand is worth, 96000 a dealer's
+  const seat = (oya) => ({ ...spot(), mode: "valuefill", tile: "6p", oya }); assert.deepEqual([[1, 96000], [1, 64000], [3, 64000], [3, 96000]].map(([oya, points]) => why.legal(seat(oya), points)), [true, false, true, false]);
+  assert.ok(!read("../public/arena.js").includes("都不比上面的大"));
+  // why no hand of his can win on a tile: nothing left to wait with, one tile left in the world, or only waits that are furiten
+  const wait = (his, theirs, tile, extra) => why.whyDead(turns(his, theirs, extra), tile), full = { "2 1": "5p", "3 1": "5p", "2 2": "5p", "3 2": "5p", "2 3": "8p", "3 3": "8p", "2 4": "8p" };
+  assert.equal(wait(["9m", "8m<5z", "2s", "9s"], full, "6p"), "yaku"); assert.equal(wait(["9m", "8m<5z", "2s", "9s"], {}, "5z"), "last"); // the fourth of the tile he has called
+  assert.equal(wait(["6p", "8m<5z", "2s", "9s"], { "2 1": "9p", "3 1": "9p" }, "9p"), "furiten"); assert.equal(wait(["9m", "8m<5z", "2s", "9s"], {}, "5z", { hand: ["5z", "1s", "4s", "5s", "9s", "1p", "1p", "9p", "9p", "3s", "3s", "7s", "7s"] }), "shape"); // the last one is in the reader's own hand
 });
 
 test("the evidence: what a clue says is what lies on the table", () => {
   const six = why.facts(spot(), "6p"), four_ = why.facts(spot(), "4s"), green = why.facts(spot(), "6z");
   assert.match(six.cls.say, /^无筋的 6筒$/); assert.equal(six.fan.l, 1); assert.match(six.fan.say, /碰了役牌/); // he called his white dragon
-  assert.match(six.broke2.say, /8筒，他前五张里就打了/); assert.deepEqual(six.broke2.on, [3]); assert.match(six.broke.say, /4筒、5筒，他都没打过/); // 78 is broken by the 8 he threw, 45 is not
-  assert.match(six.left.say, /四枚都没见到/); assert.match(six.comb.say, /7筒、8筒，还剩 2 枚、2 枚没见到/); // two sevens and an eight in the answerer's hand, one eight in the river
-  assert.equal(four_.pass.l, 3); assert.match(four_.pass.say, /最后一次手切以后，别家打过它，他没和/); assert.deepEqual(four_.pass.on, [9, 13]); // both came after his last discard from the hand
+  assert.equal(six.broke2.say, "两面听它，7筒、8筒 这一边，8筒 他前五张里打过，7筒 没打过"); assert.deepEqual(six.broke2.on, [3]); assert.equal(six.broke.say, "两面听它，4筒、5筒 这一边，他都没打过"); // 78 is broken by the 8 he threw, 45 is not
+  assert.match(six.left.say, /一枚都没见到/); assert.match(six.comb.say, /7筒、8筒，还剩 2 枚、2 枚没见到/); // two sevens and an eight in the answerer's hand, one eight in the river
+  assert.equal(four_.pass.l, 3); assert.match(four_.pass.say, /^他最后一次手切以后，您和您的对家打过它，他没和$/); assert.deepEqual(four_.pass.on, [9, 13]); // both came after his last discard from the hand
   assert.equal(green.pass.l, 3); assert.equal(green.cls.l, 16); assert.match(green.cls.say, /^役牌 发$/); assert.match(green.left.say, /还有 2 枚没见到/);
   assert.match(six.after.say, /最后一次吃碰以后马上打的在别的花色（1万）/); assert.match(six.still.say, /最后一次手切以后，他又摸切了 1 张/); assert.match(six.dora.say, /宝牌 2筒 和它同一门/);
   const reach = why.facts(spot({ sit: "riichi", ev: [...spot().ev.slice(0, 5), ["d", 2, "5z", 0], ["t", 3], ["d", 3, "2m", 0], ["t", 0, "3z"], ["d", 0, "7z", 0], ["t", 1], ["r", 1], ["d", 1, "3p", 0], ["a", 1], ["t", 2], ["d", 2, "9p", 1], ["t", 3], ["d", 3, "4z", 1], ["t", 0, "4z"]] }), "6p");
-  assert.match(reach.cls.say, /^两筋的 6筒（3筒、9筒 都过了）$/); assert.match(reach.decl.say, /宣言牌是手切的 3筒/); assert.match(reach.kan.say, /嵌张要的 5筒、7筒/); assert.deepEqual(reach.cls.on.slice().sort((a, b) => a - b), [12, 15]);
+  assert.match(reach.cls.say, /^两筋的 6筒（3筒 他打过；9筒 立直以后您的对家打过）$/); assert.match(reach.decl.say, /宣言牌是手切的 3筒/); assert.match(reach.kan.say, /^嵌张听它要的 5筒、7筒，还剩 4 枚、2 枚没见到，能凑 8 种$/); assert.deepEqual(reach.cls.on.slice().sort((a, b) => a - b), [12, 15]);
   for (const x of [six, four_, green, reach]) for (const [name, f] of Object.entries(x)) if (f && typeof f.say === "string") assert.doesNotMatch(f.say, /undefined|NaN|null/, name);
 });
 
@@ -2543,7 +2602,7 @@ test("the evidence on the page: every option can be looked at, the tiles a clue 
   assert.equal($$("#ask .grounds").length, 0);
   await press($$("#ask .opt")[2]); await press(find(/开牌/));
   const box = $("#ask .grounds"), chips = () => $$("#ask .grounds .look"); assert.ok(box); assert.equal(chips().length, 4); assert.equal(chips()[0].classList.contains("is-on"), true); assert.match(chips()[0].textContent, /机器队/);
-  assert.equal($$("#ask .clue").length, 3); assert.match($$("#ask .clue")[0].textContent, /真实对局里这一类一共 [\d.]+ (万)?次，打出去会铳的 [\d.]+ (万)?次/); assert.match($$("#ask .clue")[1].textContent, /加上这一条，同一档的有 \d+ 次，打出去会铳的 \d+ 次/); assert.match($("#ask .team-says").textContent, /折成 100%.*机器队（旧版）把整条牌河连起来看\d+%/);
+  assert.equal($$("#ask .clue").length, 3); assert.match($$("#ask .clue")[0].textContent, /真实对局里，副露家听牌的时候，这一类一共 [\d.]+ (万)?次，打出去会铳的 [\d.]+ (万)?次/); assert.match($$("#ask .clue")[1].textContent, /加上这一条，同一档的有 \d+ 次，打出去会铳的 \d+ 次/); assert.match($("#ask .team-says").textContent, /折成 100%.*机器队（旧版）把整条牌河连起来看\d+%/);
   await press(chips()[1]); assert.equal(chips()[1].classList.contains("is-on"), true); assert.equal($$("#ask .look.is-on").length, 1);
   await press($$("#ask .keys li")[0]); assert.equal($$(".scene .is-key").length, 1); assert.match($("#ask .keys").textContent, /第 1 张，手切。换成一张没用的字牌/);
   assert.doesNotMatch($("#ask").textContent, /undefined|NaN/); assert.match($("#ask .verdict").textContent, /机器队（旧版）/);
@@ -2574,15 +2633,15 @@ test("no looking things up: with a round open there is no table of clues and no 
 test("no looking things up, on the page: the table opens only between rounds and shows every number then; the evidence of earlier questions folds up while one waits for its answer, in every window", async () => {
   const items = evidenced(Array.from({ length: 60 }, (_, n) => drawable("four", "open", n))), { page, press, find, settle } = await playing(items, "四选一"), { $, $$ } = page, K = JSON.parse(read("../src/arena-clues.json")), tab = () => press($$("#tabs button").find((x) => x.textContent === "线索表")), cells = () => $$("#duel .cell");
   const grounds = () => $("#ask .grounds")?.textContent || "", reply = async () => { await press($$("#ask .opt")[2]); await press(find(/开牌/)); };
-  await reply(); assert.match(grounds(), /真实对局里这一类一共/); await press(find(/下一题/)); assert.equal(grounds(), "");
+  await reply(); assert.match(grounds(), /真实对局里，副露家听牌的时候，这一类一共/); await press(find(/下一题/)); assert.equal(grounds(), "");
   await press(cells()[0]); assert.match(grounds(), /^依据桌上还有一题没答，依据先收起来/); assert.equal($$("#ask .clue").length, 0); assert.ok($("#ask .verdict")); // the answer stays
-  await press(find(/下一题/)); await reply(); await press(cells()[0]); assert.match(grounds(), /真实对局里这一类一共/); // nothing on the table
+  await press(find(/下一题/)); await reply(); await press(cells()[0]); assert.match(grounds(), /真实对局里，副露家听牌的时候，这一类一共/); // nothing on the table
   await tab(); assert.match($("#clues").textContent, /^打完这一轮再看线索表.*回去接着打/); assert.doesNotMatch($("#clues").textContent, /\d%/); await press($("#clues button")); assert.equal($("#clues").textContent, ""); assert.equal($("#unfinished").hidden, false);
   await press($$("#unfinished button")[0]); await press(cells()[0]); assert.match(grounds(), /^依据桌上还有一题没答/); await press(find(/下一题/)); await press(find(/下一题/)); await reply(); await press(cells()[0]); assert.match(grounds(), /^依据打完这一轮再看依据/); // came back: the server keeps them
   await press(cells()[2]); while (!find(/看结果/)) { await press(find(/下一题/)); await reply(); }
-  await press(find(/看结果/)); await press($$("#result .to-item")[0]); assert.match(grounds(), /真实对局里这一类一共/);
+  await press(find(/看结果/)); await press($$("#result .to-item")[0]); assert.match(grounds(), /真实对局里，副露家听牌的时候，这一类一共/);
   const said = (on) => { for (const run of page.loud.storage) run({ key: "arena-busy", newValue: JSON.stringify({ id: "another", on }) }); }; // the same browser, another window
-  said(true); await settle(); assert.match(grounds(), /^依据您有一轮正在打/); said(false); await settle(); assert.match(grounds(), /真实对局里这一类一共/);
+  said(true); await settle(); assert.match(grounds(), /^依据您有一轮正在打/); said(false); await settle(); assert.match(grounds(), /真实对局里，副露家听牌的时候，这一类一共/);
   await tab(); const text = $("#clues").textContent; assert.doesNotMatch(text, /undefined|NaN|null/);
   for (const side of ["riichi", "open"]) { for (const x of K[side].base) assert.ok(text.includes(`${x.rate.toFixed(1)}%`), x.name); for (const x of K[side].live) assert.ok(text.includes(x.name + x.rates.map((n) => `${n.toFixed(1)}%`).join("")), x.name); for (const x of K[side].clues) { assert.ok(text.includes(x.name), x.name); assert.ok(x.on >= 0 && x.off > 0 && x.err < 0.6 && x.n > 1000, x.name); } }
   assert.equal($$("#clues .clue-list li").length, K.riichi.clues.length + K.open.clues.length); assert.equal($$("#clues .clue-table").length, 5); assert.ok(text.includes(`上一张就是手切的 ${Math.round(K.tenpai.both[0][3][0])}% 听牌，又摸切 5 张以上的 ${Math.round(K.tenpai.both[0][3][5])}%`)); // kinds of tile side by side, for a riichi and for an open hand
@@ -2677,7 +2736,7 @@ test("what the tiles settle is settled: his hand is laid out one by one, and wha
   const late = plain(); late.ev = Array.from({ length: 70 - late.ev.filter((e) => e[0] === "t").length }, () => ["t", 2]).concat(late.ev); assert.ok(able.rons(late).includes("1s") && able.rons(late).includes("7z"));
   // riichi: three of the four 1m are on the table and the last is the one that would be thrown, both 2m-3m sets are gone
   const reach = { ...spot({ sit: "riichi" }), hand: ["2m", "2m", "4m", "5m", "9m", "2p", "3p", "7p", "8p", "7z", "7z", "9s", "7z"], ev: [["t", 0, "7p"], ["d", 0, "9s", 0], ["t", 1], ["d", 1, "8p", 0], ["t", 2], ["d", 2, "2m", 0], ["t", 3], ["d", 3, "2m", 0], ["t", 0, "1m"], ["d", 0, "1m", 1], ["t", 1], ["d", 1, "9p", 0], ["t", 2], ["d", 2, "1m", 0], ["t", 3], ["d", 3, "1m", 0], ["t", 0, "2z"], ["d", 0, "4s", 0], ["t", 1], ["r", 1], ["d", 1, "9m", 0], ["a", 1], ["t", 2], ["d", 2, "6z", 1], ["t", 3], ["d", 3, "6z", 0], ["t", 0, "1z"]] };
-  assert.ok(able.rons(reach).includes("1m")); reach.hand[4] = "7z"; /* thirteen orphans could still wait for it, until the last dragon is in the answerer's hand too */ const at = able.rons(reach); assert.ok(!at.includes("1m")); assert.ok(at.includes("3m") && at.includes("5p")); assert.equal(why.reachable(reach, "1m"), false); assert.equal(why.reachable(reach, "3m"), true); assert.equal(why.reachable(plain(), "9m"), true); // the shape is there, the yaku is not
+  assert.ok(able.rons(reach).includes("1m")); reach.hand[4] = "7z"; /* thirteen orphans could still wait for it, until the last dragon is in the answerer's hand too */ const at = able.rons(reach); assert.ok(!at.includes("1m")); assert.ok(at.includes("3m") && at.includes("5p")); assert.notEqual(why.whyDead(reach, "1m"), "yaku"); assert.equal(why.whyDead(reach, "3m"), "yaku"); assert.equal(why.whyDead(plain(), "9m"), "yaku"); // the shape is there, the yaku is not
   // three calls, four tiles in his hand
   const third = (extra) => { const q = plain(extra), at = q.ev.findIndex((e) => e[0] === "t" && e[2] === "7s"); return { ...q, ev: [...q.ev.slice(0, at), ["t", 0, "6p"]] }; }, may = able.rons(third()), sets = able.groupsOf(third({ mode: "multi" }));
   assert.ok(may.includes("7p") && may.includes("1z") && !may.includes("8p") && !may.includes("5p")); // an east can go with a hidden dragon triplet; 8p would complete 7p-9p without a yaku
@@ -2690,7 +2749,7 @@ test("an impossible option is told as such: ruled out before anything is read, c
   const items = evidenced(Array.from({ length: 80 }, (_, n) => { const { x } = item(); x.q.id += `-${n}`; x.q.honba = n; return x; }));
   const page = await playing(items, "单项填空", {}, "读打点"), { $, press, find } = page, dial = async (value) => { for (const [k, unit] of [10000, 1000, 100].entries()) await press(page.$$("#ask .dk").find((x) => x.getAttribute("data-key") === String(k) + String(Math.floor(value / unit) % 10))); await press(find(/开牌/)); };
   await dial(12000); const say = $("#ask").textContent; assert.match(say, /照牌理就不可能，机会是 0/); assert.doesNotMatch(say, /手气/); assert.match(say, /最多也只到 8000 点/);
-  assert.match(say, /先照牌理排除把他的手牌一副一副配下来，这张打给他，最少 1300 点，最多 8000 点，中间凑不出 3200 点。/);
+  assert.match(say, /先照牌理排除把他的手牌一副一副配下来，这张打给他，最少 1300 点，最多 8000 点；常见的点数里，中间凑不出 3200 点。/);
   await press(page.$$("#ask .look").find((x) => /12000/.test(x.textContent))); assert.match($("#ask .team-says").textContent, /照牌理就不可能：.*最多也只到 8000 点。上面数到的，是同一档的别的手牌，他这一手配不出来。/);
   await press(page.$$("#ask .look").find((x) => /3900/.test(x.textContent))); assert.match($("#ask .team-says").textContent, /去掉照牌理不可能的点数，剩下的折成 100%，3900 点占 \d+%/);
   // the shares themselves

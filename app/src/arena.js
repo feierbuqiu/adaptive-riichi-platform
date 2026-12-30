@@ -335,12 +335,13 @@ function createArenaService(options) {
     return { steps, keys, worth: q.mode === "multi" ? worthOf(item) : null };
   }
 
-  // Several tiles: what each tile the machine picked adds to its average score, and what one more would cost.
+  // Several tiles: what each tile the machine picked adds to its average score, and what one more would cost. The third number is
+  // the average itself without that tile (or with one more), rounded as everywhere else, so that two lines of the page never differ by a tenth.
   function worthOf({ q, k, a }) {
     const pick = [].concat(machineAnswer({ a })), all = chanceOf(q, k, pick);
     const more = openOf(q).filter((code) => !pick.includes(code) && !(k.safe || []).includes(code)).map((code) => [code, all - chanceOf(q, k, pick.concat(code))]).sort((x, y) => x[1] - y[1])[0];
     const signed = (x) => (Math.abs(x) < 1e-9 ? 0 : x < 0 ? -fine(-x) : fine(x)); // one more can be a hair better
-    return { all: fine(all), each: pick.map((code) => [code, signed(all - chanceOf(q, k, pick.filter((x) => x !== code)))]), next: more ? [more[0], more[1] < 0 ? Math.min(-0.0001, signed(more[1])) : signed(more[1])] : null };
+    return { all: fine(all), each: pick.map((code) => { const rest = chanceOf(q, k, pick.filter((x) => x !== code)); return [code, signed(all - rest), fine(rest)]; }), next: more ? [more[0], more[1] < 0 ? Math.min(-0.0001, signed(more[1])) : signed(more[1]), fine(all - more[1])] : null };
   }
 
   // Which machine team answered it. A question keeps the answer it was given, whatever team plays later.

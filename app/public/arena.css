@@ -643,6 +643,7 @@ table.facts-of { display: table; width: 100%; border-collapse: collapse; font-va
 .clue .bar { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .clue .bar i { display: block; height: 100%; border-radius: 4px; background: var(--fill); }
 .clue small { grid-column: 1 / -1; }
+.clue .but { padding: 5px 9px; border-left: 3px solid var(--focus); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--focus) 12%, var(--panel)); color: var(--ink); line-height: 1.6; }
 .team-says { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--machine) 12%, var(--panel)); }
 .team-says p { margin: 0; font-size: 14.5px; line-height: 1.7; }
 .team-says .final { display: flex; justify-content: space-between; gap: 12px; font-weight: 800; }
