@@ -8,7 +8,9 @@
 *.yaml text eol=lf
 *.svg text eol=lf
 *.sql text eol=lf
+*.py text eol=lf
 assets/mahjong-tiles/**/*.svg -whitespace
 *.png binary
 *.jpg binary
 *.jpeg binary
+*.safetensors binary

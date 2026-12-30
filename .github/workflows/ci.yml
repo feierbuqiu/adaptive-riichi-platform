@@ -42,3 +42,18 @@ jobs:
         run: npm test
       - name: Sample questions against the rules of the game
         run: node ../tools/check.mjs ../examples/arena-sample/questions.jsonl
+
+  reading-model:
+    name: The reading model gives the stored numbers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PyTorch for the processor
+        run: pip install numpy && pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Weights and stored numbers
+        run: python machine/test_reader.py
+      - name: The sample questions, as in the readme
+        run: python machine/reader.py examples/arena-sample/questions.jsonl

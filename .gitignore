@@ -12,6 +12,7 @@
 !/assets/
 !/examples/
 !/docs/
+!/machine/
 !/tools/
 
 # Runtime and local-development state must never be published.
@@ -48,3 +49,4 @@
 **/*.zip
 **/*.log
 **/node_modules/
+**/__pycache__/

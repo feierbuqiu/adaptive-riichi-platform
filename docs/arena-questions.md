@@ -103,7 +103,9 @@ The server keeps this to itself; the pages show the chances after the answer.
 `machine` must be the option with the best chance; for `multi`, the tiles with the
 best score on average, which the build only compares with single tiles. The points
 follow these chances, so calibrate them: of the answers a bank gives 60%, 60%
-should turn out right.
+should turn out right. [`machine/`](../machine/README.md) has a reading model that
+estimates which tiles a player can win on, how likely the player is to be tenpai, and
+which tiles the hand holds.
 
 A bank can also carry the evidence behind its chances, clue by clue. The build
 script does not cover that; see `openBank` and `whyFor` in `app/src/arena.js`.

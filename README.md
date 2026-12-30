@@ -7,6 +7,7 @@ backend.
 | Module | What it is |
 |---|---|
 | Reading arena, `/arena` | People and a machine team read the same positions and answer separately. Twelve kinds of question: which tiles deal in, who is tenpai, which yaku a hand has, which tiles it holds, what is left in the wall, and what the hand pays. Every answer is scored at once, with an explanation of the points. |
+| Reading model, `machine/` | One member of the machine team, with its weights. It reads a position as one player sees it and estimates the hands of the other three. |
 | Practice, `/practice` | Open, untimed tile-efficiency practice: which tile to discard. |
 | Examination, `/exam` | An adaptive tile-efficiency test. Off by default. |
 | Administration, `/admin` | Live rounds, players, questions, and site settings. |
@@ -15,11 +16,10 @@ The pages are in Chinese.
 
 ## Scope
 
-This repository has the web application, tools, and deployment templates. It
-does not include any private question banks, answer keys, question images, user
+This repository has the web application, a reading model of the machine team with
+its weights, tools, and deployment templates. The other members of the team are not
+included. Nor are any private question banks, answer keys, question images, user
 data, exports, databases, backups, or secrets.
-
-The machine team and its weights are not included yet; they may be added later.
 
 When running your own instance, you supply your own question banks and config at
 runtime via environment variables and read-only mounts, using the formats
@@ -38,13 +38,25 @@ npm run demo
 
 Open http://localhost:3000. Only this computer can reach the site, and
 everything it writes is in `app/data/demo`. Stop the server and delete that folder to
-start over.
+start over. The clone downloads about 80 MB, nearly all of it the weights of the
+reading model.
 
 The demo runs on 24 sample questions, enough to try a round of ten or twenty. They
 come from 30 games that AI players played among themselves, not from a private
 question bank. The opponent in them exists for demonstration only and says
 nothing about the strength of the machine team: it treats every hidden hand that
 fits what can be seen as equally likely and counts them.
+
+To see what the reading model makes of the same questions, go back to the root of the
+repository. This needs Python 3.10 or later, and no graphics card:
+
+```bash
+pip install torch numpy
+python machine/reader.py examples/arena-sample/questions.jsonl
+```
+
+[`machine/README.md`](machine/README.md) describes the numbers and how to use the
+model for a question bank of your own.
 
 ## Architecture
 
@@ -67,6 +79,7 @@ assets/mahjong-tiles/   Public Mahjong SVG assets and a preview page
 deploy/                 Public Caddy and Docker Compose templates
 docs/                   Question bank formats
 examples/               Safe example runtime data
+machine/                The reading model: weights, program, and license
 tools/                  Which hands, waits, yaku, and payments the visible tiles allow
 ```
 
@@ -78,6 +91,7 @@ npm run check
 npm run migrate:check
 npm test
 node ../tools/check.mjs ../examples/arena-sample/questions.jsonl
+python ../machine/test_reader.py    # needs PyTorch
 ```
 
 Migrations are applied automatically on startup and can be inspected or applied
@@ -110,10 +124,13 @@ used side by side. The author coordinated the work and reviewed it.
 
 ## License
 
-Two licenses apply, to different files:
+Three licenses apply, to different files:
 
-- the application code, the documentation, the clue table, and the sample
+- the code, the documentation, the clue table, and the sample
   questions: MIT License (`LICENSE`);
+- the weights of the reading model, `machine/reader.safetensors`: Model Weights
+  License (`machine/LICENSE-WEIGHTS`). It allows any use, including commercial use,
+  except the analysis of matches that are still being played;
 - the Mahjong tile images in `assets/mahjong-tiles/tiles/`: GNU General Public
   License v3.0 (`assets/mahjong-tiles/LICENSE`). They come from
   [WarL0ckNet/tile-art](https://github.com/WarL0ckNet/tile-art), based on icons by

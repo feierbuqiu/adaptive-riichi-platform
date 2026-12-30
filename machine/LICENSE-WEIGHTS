@@ -1,0 +1,11 @@
+# Model Weights License
+
+Copyright (c) 2026 feierbuqiu
+
+1. This license covers only the model weights in the folder `machine/` (`reader.safetensors`), called "the weights". The code is licensed under the MIT License.
+2. Anyone may use, copy, modify and distribute the weights free of charge, including for commercial purposes, subject to sections 3 to 5.
+3. **You may not use the weights for real-time match analysis, or use them to provide real-time match analysis to others.** Real-time match analysis means using a model to analyse a match before that match has ended. This applies to the players of the match and to everyone else, with the single exception in section 4. Review after a match has ended, research and study are not restricted by this section.
+4. **Exception for the host of a match.** The operator of the platform on which a match is played, and the organiser of the tournament or event to which it belongs, may use the weights for real-time analysis of that match, for example to show predictions in a broadcast. They may have this done by others who act on their behalf. The results must not reach a player of the match, or anyone who assists a player, before the match has ended. Nobody who plays in the match may rely on this exception.
+5. If you distribute the weights, modified versions of them, or models trained with them, you must include the full text of this license, credit the source, state your changes, and keep sections 3 and 4 in force.
+6. Your rights under this license end automatically if you breach section 3, 4 or 5.
+7. The weights are provided as is. To the extent permitted by law, the author is not liable for any claim arising from their use.
