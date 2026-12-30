@@ -212,7 +212,8 @@
   }
   function between(x, low, high) { return Math.min(high, Math.max(low, x)); }
   /* 水平换成分 */
-  /* 单项榜：一种玩法亲手答满 LISTED 题才排名次，正好是最短的一轮；分立直、副露的，两样各至少 EACH 题（两样轮着出，pass 一两题以后常是 4 比 6，所以不要求各一半）。不满 FEW 题，或者两样里有一样不满 FEW_SIDE 题的，标“题少” */
+  /* 排名次的规矩：题少的照样上榜，照积分占个位置，可是不排名次，也当不了榜首。总榜答满 FEW 题排名次；单项榜答满 FEW 题，分立直、副露的两样各至少 FEW_SIDE 题。
+     单项榜：一种玩法亲手答满 LISTED 题才列上去，正好是最短的一轮；分立直、副露的，两样各至少 EACH 题（两样轮着出，pass 一两题以后常是 4 比 6，所以不要求各一半）。不满 FEW 题，或者两样里有一样不满 FEW_SIDE 题的，标“题少” */
   var LISTED = 10, EACH_SIDE = 4, FEW = 20, FEW_SIDE = 8;
   function sitsOf(mode) { return KINDS.filter(function (kind) { return modeOf(kind) === mode; }).map(function (kind) { return kind.split("|")[1]; }); }
   function pointsOf(level) { return Math.round(level >= 0 ? LADDER.START + LADDER.RANGE * level : LADDER.START * Math.exp(level * LADDER.RANGE / LADDER.START)); }
@@ -268,13 +269,14 @@
       var size = share * share / thin;
       return level / share * size / (size + LADDER.PART);
     }
-    /* 离上单项榜还差几题：n 是一共还差几题，0 就是够了；sides 是立直、副露里不够的那一样，至少还要答几题。看的是亲手答了几题：认输、超时的时候摊开的那一题不算，答过以后才停用的题算 */
-    function needs(state, mode) {
+    /* 离上单项榜还差几题；给了 least、each（一共几题，立直、副露各几题）的，是离排名次还差几题。n 是一共还差几题，0 就是够了；sides 是立直、副露里不够的那一样，至少还要答几题。看的是亲手答了几题：认输、超时的时候摊开的那一题不算，答过以后才停用的题算 */
+    function needs(state, mode, least, each) {
       var sits = sitsOf(mode), all = 0, sides = [];
-      sits.forEach(function (sit) { var y = state.by[mode].sides[sit], more = Math.max(y.n > y.quit ? 0 : 1, (sits.length > 1 ? EACH_SIDE : LISTED) - y.said); all += y.said; if (more > 0) sides.push([sit, more]); });
-      return { n: Math.max(0, LISTED - all, sides.reduce(function (sum, x) { return sum + x[1]; }, 0)), sides: sits.length > 1 ? sides : [] };
+      least = least || LISTED; each = each || EACH_SIDE;
+      sits.forEach(function (sit) { var y = state.by[mode].sides[sit], more = Math.max(y.n > y.quit ? 0 : 1, (sits.length > 1 ? each : least) - y.said); all += y.said; if (more > 0) sides.push([sit, more]); });
+      return { n: Math.max(0, least - all, sides.reduce(function (sum, x) { return sum + x[1]; }, 0)), sides: sits.length > 1 ? sides : [] };
     }
-    /* 题少，名次还不稳：一共不满 FEW 题；或者立直、副露有一样不满 FEW_SIDE 题，另一样打再多，手气也都在这几题上 */
+    /* 题少，不排名次：一共不满 FEW 题；或者立直、副露有一样不满 FEW_SIDE 题，另一样打再多，手气也都在这几题上 */
     function few(state, mode) { var sides = state.by[mode].sides, sits = sitsOf(mode); return state.by[mode].said < FEW || (sits.length > 1 && sits.some(function (sit) { return sides[sit].said < FEW_SIDE; })); }
     function sidesOf(state, mode) { var out = {}; sitsOf(mode).forEach(function (sit) { out[sit] = state.by[mode].sides[sit].said; }); return out; }
     function overall(state) { var by = levels(state); return SCORED.reduce(function (sum, mode) { return sum + LADDER.SHARE[mode] * by[mode].level; }, 0); }
@@ -310,8 +312,8 @@
       },
       /* 分数上下还有多少出入：一个标准差 */
       spread: function (state) { return Math.round(LADDER.SPREAD[0] / Math.sqrt(count(state) + LADDER.SPREAD[1])); },
-      /* 每种玩法占总分几成，答了几题。alone 是单项分，和单项榜上的是同一个数，sides 是立直、副露各答了几题，need 是离上单项榜还差几题；points 是合成总分的时候用的那一份，没打过的玩法拿它来估 */
-      byMode: function (state) { var by = levels(state); return SCORED.map(function (mode) { return { mode: mode, weight: LADDER.SHARE[mode], points: pointsOf(by[mode].level), alone: pointsOf(alone(state, mode)), answered: state.by[mode].said, sides: sidesOf(state, mode), need: needs(state, mode), few: few(state, mode) }; }); },
+      /* 每种玩法占总分几成，答了几题。alone 是单项分，和单项榜上的是同一个数，sides 是立直、副露各答了几题，need 是离上单项榜还差几题，due 是离排名次还差几题；points 是合成总分的时候用的那一份，没打过的玩法拿它来估 */
+      byMode: function (state) { var by = levels(state); return SCORED.map(function (mode) { return { mode: mode, weight: LADDER.SHARE[mode], points: pointsOf(by[mode].level), alone: pointsOf(alone(state, mode)), answered: state.by[mode].said, sides: sidesOf(state, mode), need: needs(state, mode), due: needs(state, mode, FEW, FEW_SIDE), few: few(state, mode) }; }); },
       /* 积分的依据，给榜上看的：答了几题，真得了几成，机器队在同样这些题上真得了几成，选得有最好的几成好，实绩现在占几成；一共的，和分玩法的 */
       proof: function (state) {
         function share(x, y) { return y ? Math.round(1000 * Math.min(1, x / y)) / 1000 : 0; }

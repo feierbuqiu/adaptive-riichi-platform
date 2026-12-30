@@ -19,7 +19,12 @@
 // about 2500, somebody who only goes by suji, walls and tile counts to about 900.
 // (The column `rival` is not used any more.)
 //
-// Everybody has a place from the first answer of his own on. A question he gave up on, or left lying
+// Everybody is on the board from the first answer of his own on, where his points put him. A place (a
+// number, and with it the chance to be the first) is for whoever has answered FEW questions: everybody
+// starts at 1500, and after a handful of answers nobody has moved far from there.
+// Those with fewer are listed between the others, paler and without a number, and count in nobody's place.
+// The boards of one kind go by the same rule (`few` in arena-core.js).
+// A question he gave up on, or left lying
 // until the time ran out, costs points like a wrong answer, or walking away would be the cheapest way past
 // a hard one. But he did not answer it, so it proves nothing: it puts nobody on the board, it is in no
 // count of answers, no share right and no comparison, and in the account below it is treated like a
@@ -47,10 +52,11 @@
 // stays off until the site owner has looked at it (scripts/arena-review.mjs).
 
 const crypto = require("node:crypto");
-const { THEMES, chanceOf, enter, fullOf, ledgerView, machineAnswer, makeLadder, newLedger, pointsOf, scored } = require("../public/arena-core");
+const { FEW, THEMES, chanceOf, enter, fullOf, ledgerView, machineAnswer, makeLadder, newLedger, pointsOf, scored } = require("../public/arena-core");
 
 const MACHINE = ""; // the identity_id of number 0
-const TOP = 10;
+const TOP = 10; // so many with a place are listed
+const FAINT = 10; // and so many without one, at most, where their points put them
 const LISTED = 200;
 const FIGHTS = 3; // rounds of one kind it takes before the share won says anything
 
@@ -182,7 +188,7 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
     const mark = markOf(row), kept = books.get(row.identity_id);
     if (kept && kept.mark === mark) return kept;
     const { state: text, ledger: account } = row.state === undefined ? rowOf(row.identity_id) : row, state = JSON.parse(text), proof = ladder.proof(state), boards = {};
-    if (!isMachine(row)) for (const x of ladder.byMode(state)) if (!x.need.n) boards[x.mode] = { points: x.alone, told: { sides: x.sides, few: x.few, ...proof.modes.find((y) => y.mode === x.mode) } }; // the boards of one kind he is on
+    if (!isMachine(row)) for (const x of ladder.byMode(state)) if (!x.need.n) boards[x.mode] = { points: x.alone, told: { sides: x.sides, few: x.few, due: x.due, ...proof.modes.find((y) => y.mode === x.mode) } }; // the boards of one kind he is on
     const book = { mark, boards, ledger: ledgerView(JSON.parse(account)), spread: ladder.spread(state), proof, onSame: isMachine(row) ? null : pointsOf(ladder.overall(state.team || fresh)) };
     books.set(row.identity_id, book);
     return book;
@@ -192,6 +198,16 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
   const keyOf = (row) => crypto.createHash("sha256").update(`board|${row.identity_id}`).digest("hex").slice(0, 12); // tells two lines apart that look the same; says nothing about who it is
   const tagOf = (row) => (row.nickname && table().twins.has(row.nickname) ? nameFor(null, row.identity_id).slice(-4) : null); // two people picked the same nickname: the number of the default name beside it
   const face = (row) => { const { spread, proof, onSame, ledger } = row.book || bookOf(row); return { key: keyOf(row), name: isMachine(row) ? "机器队" : nameFor(row.nickname, row.identity_id), tag: tagOf(row), machine: isMachine(row), points: pointsOf(row.skill), onSame, spread, proof, answered: Number(row.answered), won: Number(row.won), drawn: Number(row.drawn), lost: Number(row.lost), resigned: Number(row.resigned), walked: isMachine(row) ? Number(db.prepare("SELECT COALESCE(SUM(resigned), 0) AS n FROM arena_players WHERE number > 0").get().n) : 0, ledger }; };
+
+  const firm = (row) => Number(row.answered) >= FEW; // has a place on the overall board
+  // What a board lists: the first TOP who have a place and, between them, those who have answered too
+  // few for one. Of these at most FAINT, whoever has answered most first: passers-by may be many, and
+  // they must not bury the others.
+  function listOf(rows, placed, answered) {
+    const last = rows.filter(placed)[TOP - 1], near = last ? rows.slice(0, rows.indexOf(last) + 1) : rows;
+    const faint = new Set(near.filter((x) => !placed(x)).sort((a, b) => answered(b) - answered(a)).slice(0, FAINT));
+    return near.filter((x) => placed(x) || faint.has(x));
+  }
 
   // Everybody who may be shown, best first, one entry per person. Rebuilt every few seconds
   // at most; a player's own row is always read fresh.
@@ -205,9 +221,10 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
     for (const row of open) { const best = main.get(row.person); if (!best || row.answered > best.answered || (row.answered === best.answered && row.number < best.number)) main.set(row.person, row); }
     const shown = open.filter((row) => main.get(row.person) === row).sort((a, b) => b.skill - a.skill || b.answered - a.answered || a.number - b.number);
     for (const row of shown) row.book = bookOf(row); // everything told about somebody on the list is from one and the same moment
+    const placed = shown.filter(firm);
     const named = new Set(), twins = new Set();
     for (const { nickname } of shown) if (nickname) (named.has(nickname) ? twins : named).add(nickname);
-    cache = { at: Date.now(), off, main, shown, twins, points: shown.map((row) => pointsOf(row.skill)), seats: new Map(shown.map((row, i) => [row.person, i])), marks: new Map(rows.map((row) => [row.identity_id, markOf(row)])), judged: shown.filter((row) => row.beaten && row.book.ledger.better === "you") }; // `judged`: whom the account names as better than the machine team
+    cache = { at: Date.now(), off, main, shown, placed, list: listOf(shown, firm, (row) => row.answered), twins, points: placed.map((row) => pointsOf(row.skill)), seats: new Map(placed.map((row, i) => [row.person, i])), marks: new Map(rows.map((row) => [row.identity_id, markOf(row)])), judged: shown.filter((row) => row.beaten && row.book.ledger.better === "you") }; // `judged`: whom the account names as better than the machine team
     return cache;
   }
   // How many in a list of points, best first, have more than so many.
@@ -217,7 +234,7 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
     return low;
   }
 
-  // The place somebody has among the people with so many points, the points of whoever is next
+  // The place somebody has among those who have one, with so many points, the points of whoever is next
   // above, and those of the first of all (`best`; null for whoever is first himself). The same
   // points are the same place, on the list and in the player's own line.
   function placeOf(points, person) {
@@ -230,6 +247,7 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
   // enter. Riichi and open hands are weighed at a fixed rate, so whom somebody chooses to read does
   // not lift him either (`alone` in arena-core.js). One round of the kind puts somebody on its
   // board: ten answers of his own, at least four of each where there are both; fewer say too little.
+  // A place there takes twenty, at least eight of each: until then he is listed without a number (`few`).
   // Among those who are on it, few answers pull the points to the middle.
   // How many he has answered and how many were right is told as it was played, here as on the
   // other pages: a question taken out later moves no points, but stays in those two.
@@ -255,17 +273,17 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
     const { n, people, team, won, lost } = enough(counted()[mode]), full = fullOf(mode), share = (x, y) => (y ? Math.round((1000 * x) / y) / 1000 : null);
     return { n, got: share(team, n * full), people: share(people, n * full), won, lost, rate: share(won, won + lost) };
   }
-  const placeIn = (mode, points, person) => ranked(mode).filter((x) => x.row.person !== person && x.points > points).length + 1; // the same points are the same place
+  const placeIn = (mode, points, person) => ranked(mode).filter((x) => !x.told.few && x.row.person !== person && x.points > points).length + 1; // the same points are the same place
 
   function modeBoard(identityId, mode) {
     fresher(identityId);
     const list = ranked(mode), mine = list.find((x) => x.row.identity_id === identityId);
     const boss = table().judged[0], held = boss && list.find((x) => x.row.identity_id === boss.identity_id), own = rowOf(identityId), kindOf = (state) => ladder.byMode(state).find((x) => x.mode === mode);
-    const show = (x) => ({ rank: placeIn(mode, x.points, x.row.person), name: nameFor(x.row.nickname, x.row.identity_id), tag: tagOf(x.row), you: x === mine, boss: Boolean(boss) && boss.identity_id === x.row.identity_id, points: x.points, ...x.told });
+    const show = (x) => ({ rank: x.told.few ? null : placeIn(mode, x.points, x.row.person), name: nameFor(x.row.nickname, x.row.identity_id), tag: tagOf(x.row), you: x === mine, boss: Boolean(boss) && boss.identity_id === x.row.identity_id, points: x.points, ...x.told });
     const { alone, answered, sides, need } = kindOf(own ? JSON.parse(own.state) : fresh); // whoever is not on it yet sees where he stands and what is missing
     // Who the champion is, and where he stands on this very board: he may be far down, or not on it at all.
     const champion = { machine: !boss, name: boss ? nameFor(boss.nickname, boss.identity_id) : "机器队", you: Boolean(boss) && boss.identity_id === identityId, place: held ? show(held) : null };
-    return { mode, guard: guardIn(mode), champion, players: list.length, top: list.slice(0, TOP).map(show), me: mine ? show(mine) : null, own: { points: answered ? alone : null, sides, need } };
+    return { mode, guard: guardIn(mode), champion, players: list.length, placed: list.filter((x) => !x.told.few).length, top: listOf(list, (x) => !x.told.few, (x) => x.told.n).map(show), me: mine ? show(mine) : null, own: { points: answered ? alone : null, sides, need } };
   }
 
   // A reading without scoring: the rounds of this reading alone (one kind of question of it or several,
@@ -304,7 +322,7 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
     fresher(identityId);
     const row = rowOf(identityId), listed = row && table().shown.some((x) => x.identity_id === identityId);
     const state = row ? JSON.parse(row.state) : fresh;
-    return ladder.byMode(state).map((x) => ({ ...x, rank: listed && ranked(x.mode).some((y) => y.row.identity_id === identityId) ? placeIn(x.mode, x.alone, row.person) : null, players: ranked(x.mode).length }));
+    return ladder.byMode(state).map((x) => { const list = ranked(x.mode), on = listed && list.some((y) => y.row.identity_id === identityId); return { ...x, listed: on, rank: on && !x.few ? placeIn(x.mode, x.alone, row.person) : null, players: list.length, placed: list.filter((y) => !y.told.few).length }; });
   }
 
   // Whoever has just answered wants to see it: the list is built again if it still has his old points.
@@ -316,10 +334,10 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
 
   function standingOf(identityId) {
     const row = db.prepare(`SELECT p.*, ${EXCLUDED} FROM arena_players p WHERE p.identity_id = ?`).get(identityId);
-    const team = rowOf(MACHINE), { shown, main, off, judged } = table(), boss = judged[0] || team;
+    const team = rowOf(MACHINE), { shown, placed, main, off, judged } = table(), boss = judged[0] || team;
     const nickname = row ? row.nickname : db.prepare("SELECT nickname FROM identities WHERE id = ?").get(identityId)?.nickname;
     const common = {
-      players: shown.length, beaten: judged.length, // how many people have a place, and how many of them are better than the machine team
+      players: shown.length, placed: placed.length, beaten: judged.length, // how many people are on the board, how many of them have a place, and how many are better than the machine team
       machine: face(team), // no place of its own
       champion: { name: face(boss).name, machine: isMachine(boss), points: isMachine(boss) ? null : pointsOf(boss.skill), you: boss.identity_id === identityId },
     };
@@ -328,21 +346,21 @@ function createArenaBoard({ db, nowIso, modes, nameFor, cacheMs = 5000 }) {
       return { ...common, player: { name: nameFor(nickname, identityId), points: pointsOf(ladder.overall(state)), spread: ladder.spread(state), proof: ladder.proof(state), answered: 0, won: Number(row?.won || 0), drawn: Number(row?.drawn || 0), lost: Number(row?.lost || 0), resigned: Number(row?.resigned || 0), ledger: ledgerView(row ? JSON.parse(row.ledger) : newLedger()), rank: null, next: null, best: null, why: "fresh", byMode: ladder.byMode(state) } };
     }
     const best = main.get(row.person);
-    const why = off(row) ? "review" : best && best.identity_id !== identityId ? "other" : null;
+    const why = off(row) ? "review" : best && best.identity_id !== identityId ? "other" : firm(row) ? null : "few"; // few: on the board, without a place
     const { rank, next, best: first } = why ? { rank: null, next: null, best: null } : placeOf(pointsOf(row.skill), row.person);
-    if (rank) common.players = Math.max(common.players, rank); // the list may be a few seconds old
-    return { ...common, player: { ...face(row), byMode: ladder.byMode(JSON.parse(row.state)), rank, next, best: first, why } };
+    if (rank) common.placed = Math.max(common.placed, rank); // the list may be a few seconds old
+    return { ...common, player: { ...face(row), byMode: ladder.byMode(JSON.parse(row.state)), rank, next, best: first, why, more: why === "few" ? FEW - Number(row.answered) : 0 /* so many answers to go until he has a place */ } };
   }
 
   // What one settled question did, for the player to see at once.
   function step(identityId, { gain, split = null, pointsBefore, expected, machineGain, own = null }) {
-    const { player, players, machine } = standingOf(identityId);
-    return { gain, split, own, points: player.points, rank: player.rank, next: player.next, best: player.best, players, moved: player.rank ? placeOf(pointsBefore, rowOf(identityId).person).rank - player.rank : 0, ledger: player.ledger, machinePoints: machine.points, machineGain, expected };
+    const { player, players, placed, machine } = standingOf(identityId);
+    return { gain, split, own, points: player.points, rank: player.rank, more: player.more || 0, next: player.next, best: player.best, players, placed, moved: player.rank && player.answered > FEW /* with the answer that brings the place there is none to come from */ ? placeOf(pointsBefore, rowOf(identityId).person).rank - player.rank : 0, ledger: player.ledger, machinePoints: machine.points, machineGain, expected };
   }
 
   function board(identityId) {
     fresher(identityId);
-    const { shown, judged } = table(), top = shown.slice(0, TOP).map((row) => ({ ...face(row), rank: placeOf(pointsOf(row.skill), row.person).rank, you: row.identity_id === identityId, boss: row === judged[0] }));
+    const { list, judged } = table(), top = list.map((row) => ({ ...face(row), rank: firm(row) ? placeOf(pointsOf(row.skill), row.person).rank : null, you: row.identity_id === identityId, boss: row === judged[0] }));
     return { top, ...standingOf(identityId) };
   }
 

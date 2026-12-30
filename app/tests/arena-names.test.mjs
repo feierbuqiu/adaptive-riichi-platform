@@ -55,7 +55,7 @@ test("the owner sees every name and can change it, clear it or allow another one
   const plain = async () => (await one.get("/api/user/me")).data.defaultNickname;
   const list = async (query = "") => (await admin.get(`/api/admin/arena/players?${query}`)).data, mine = async () => (await one.get("/api/arena/status")).data;
   const [row] = (await list("show=named")).players;
-  assert.deepEqual([row.number, row.nickname, row.nicknameLocked, row.rank, row.answered], [1, "听牌小能手", true, 1, 1]);
+  assert.deepEqual([row.number, row.nickname, row.nicknameLocked, row.rank, row.why, row.answered], [1, "听牌小能手", true, null, "few", 1]);
   assert.equal((await list("q=小能手")).total, 1);
   assert.equal((await list("q=0001")).total, 1);
   assert.equal((await list("q=nobody")).total, 0);
@@ -79,7 +79,7 @@ test("the owner takes players off the board and puts them back, and sees what is
   const s = await site(t), one = await s.player(), admin = await s.owner();
   await s.answer(one);
   const why = async () => (await one.get("/api/arena/board")).data, decide = (action, number = 1) => admin.post(`/api/admin/arena/players/${number}`, { action });
-  for (const [action, expected, top] of [["hide", "review", 0], ["auto", null, 1], ["hide", "review", 0], ["clear", null, 1], ["split", null, 1]]) { assert.equal((await decide(action)).status, 200); const now = await why(); assert.deepEqual([now.player.why, now.top.length], [expected, top], action); }
+  for (const [action, expected, top] of [["hide", "review", 0], ["auto", "few", 1], ["hide", "review", 0], ["clear", "few", 1], ["split", "few", 1]]) /* one answer: on the board, without a place */ { assert.equal((await decide(action)).status, 200); const now = await why(); assert.deepEqual([now.player.why, now.top.length], [expected, top], action); }
   assert.equal((await decide("explode")).status, 400);
   assert.equal((await decide("hide", 99)).status, 404);
   assert.equal((await decide("hide", 0)).status, 404); // not the machine team

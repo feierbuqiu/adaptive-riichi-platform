@@ -1014,8 +1014,8 @@
   }
   /* 从这一题往回数，连着答对几题（pass 掉的跳过） */
   function streak() { var n = 0, i; for (i = at; i >= 0; i -= 1) { if (round.items[i].passed) continue; if (!C.earnsPass(round.items[i].q.mode, round.items[i].points)) break; n += 1; } return n; }
-  /* 名次只在人里面排，机器队不参加 */
-  function placeOf(x) { return x.rank ? "人类队第 " + x.rank + " 名" : ""; }
+  /* 名次只在人里面排，机器队不参加。不满 FEW 题的照样上榜，先不排名次，写还差几题（more） */
+  function placeOf(x) { return x.rank ? "人类队第 " + x.rank + " 名" : x.more ? "再答 " + x.more + " 题就排名次" : ""; }
   /* 分只和人比：离榜首差多少。第 1 名自己就是榜首，不用再说 */
   function behind(x) { return !x.rank || x.best === null || x.best === undefined ? "" : "，离榜首 " + points(Math.max(1, x.best - x.points)) + " 分"; }
   /* 总账：从第一题起和机器队一题一题比。绳子上的结在中间是还看不出，拉到头才算分出来 */
@@ -1193,18 +1193,19 @@
     var after = round.after, me = after && after.player, x = after && after.fight;
     if (isPlain(round)) return h("p", { class: "gain" }, h("b", {}, "先不计积分，只算胜负"), x ? "　" + THEMES[C.themeOf(modesOf(round))].name + "您打了 " + x.rounds + " 轮：" + x.won + " 胜 " + x.drawn + " 平 " + x.lost + " 负" : "");
     return h("p", { class: "gain" }, h("b", { class: round.gain > 0 ? "up" : round.gain < 0 ? "down" : "" }, "总榜这一轮 " + signed(round.gain) + " 分"),
-      me ? "　现在 " + points(me.points) + " 分（上下 " + points(me.spread) + "）" + (me.rank ? "，" + placeOf(me) + "（共 " + points(after.players) + " 人）" + behind(me) : "") : null, modeLine(after));
+      me ? "　现在 " + points(me.points) + " 分（上下 " + points(me.spread) + "）" + (me.rank ? "，" + placeOf(me) + "（共 " + points(after.placed) + " 人）" + behind(me) : me.more ? "，" + placeOf(me) : "") : null, modeLine(after));
   }
   /* 单打一个玩法的一轮，打完再写它的几种题在单项榜上第几 */
   function modeLine(after) {
-    var modes = modesOf(round), list = !after || !after.modes || C.themeOf(modes) === "mix" ? [] : after.modes.filter(function (x) { return modes.indexOf(x.mode) >= 0 && (x.rank || x.need.n); });
-    return list.map(function (x) { return h("small", { class: "in-mode" }, "单项榜 · " + kindName(x.mode) + "：" + (x.rank ? points(x.alone) + " 分，第 " + x.rank + " 名（共 " + points(x.players) + " 人）" : needWords(x.need) + "就上榜")); });
+    var modes = modesOf(round), list = !after || !after.modes || C.themeOf(modes) === "mix" ? [] : after.modes.filter(function (x) { return modes.indexOf(x.mode) >= 0 && (x.listed || x.need.n); });
+    return list.map(function (x) { return h("small", { class: "in-mode" }, "单项榜 · " + kindName(x.mode) + "：" + (x.rank ? points(x.alone) + " 分，第 " + x.rank + " 名（共 " + points(x.placed) + " 人）" : x.need.n ? untilWords(x.need, "就上榜") : points(x.alone) + " 分，" + untilWords(x.due, "就排名次"))); });
   }
-  /* 离上单项榜还差几题。分立直、副露的，两样都要答 */
+  /* 离上单项榜、离排名次还差几题。分立直、副露的，两样都要答 */
   function needWords(need) {
     var a = need.sides[0], b = need.sides[1], sum = need.sides.reduce(function (n, x) { return n + x[1]; }, 0), each = b && a[1] === b[1] ? "立直、副露各" : "", list = need.sides.map(function (x) { return SITS[x[0]] + " " + x[1] + " 题"; }).join("、");
     return !a ? "再答 " + need.n + " 题" : sum < need.n ? "再答 " + need.n + " 题，其中" + (each ? each + "至少 " + a[1] + " 题" : need.sides.map(function (x) { return SITS[x[0]] + "至少 " + x[1] + " 题"; }).join("、")) : "再答" + (each ? each + " " + a[1] + " 题" : list);
   }
+  function untilWords(need, what) { var words = needWords(need); return words + (words.indexOf("其中") >= 0 ? "，" : "") + what; }
   /* 只打过立直或者只打过副露的，写明是哪一样 */
   function onlyOf(sides) { var has = Object.keys(sides).filter(function (sit) { return sides[sit]; }); return Object.keys(sides).length > 1 && has.length === 1 ? SITS[has[0]] : ""; }
   /* 新玩法没有评分，只说真的对了几题：两边都答了的，一题一题比 */
@@ -1388,15 +1389,15 @@
     function big(label, value) { return h("b", {}, h("small", {}, label), value); }
     /* 胜率：打完的轮次里赢了几成，平的不算赢。对手认输、超时的不算：没打完，说明不了谁读得准，算进去的话，谁进来看一眼就走，它的胜率就涨一点。一轮都还没打完就没有 */
     var gone = guard.walked || 0, beat = guard.won - gone, fought = beat + guard.drawn + guard.lost, wins = fought ? percent(beat / fought) : null;
-    /* 三行：擂主，只写胜率；榜首，人里面分最高的；您。自己就是榜首，后两行并成一行。
+    /* 三行：擂主，只写胜率；榜首，排了名次的人里分最高的，还没有人答满 FEW 题就空着；您。自己就是榜首，后两行并成一行。
        一眼要分得开，所以一人一个颜色，和排行榜、牌桌上的小牌子是同一套：机器队靛蓝，榜首金色，您是白底绿牌子 */
-    var first = top[0], leads = first && first.you;
+    var first = top.filter(function (x) { return x.rank; })[0], leads = first && first.you;
     function seat(cls, tags, name, value) { return h("div", { class: cls }, tags.filter(Boolean).map(function (word) { return h("em", { class: word === "您" ? "me" : "" }, word); }), h("span", {}, name), value); }
     fill("tallyAll", [boss.machine ? null : seat("guard", ["擂主", boss.you && "您"], boss.name, h("b", { class: "none" }, "总账判胜")),
       seat(boss.machine ? "guard" : "", [boss.machine ? "擂主" : "对手"], "机器队", wins ? big("按轮胜率", wins) : h("b", { class: "none" }, "等人来打擂")),
-      first ? seat("lead" + (leads ? " both" : ""), ["榜首", leads && "您"], first.name, big("积分", points(first.points))) : null,
+      first ? seat("lead" + (leads ? " both" : ""), ["榜首", leads && "您"], first.name, big("积分", points(first.points))) : top.length ? seat("lead", ["榜首"], "答满 " + FEW + " 题才排名次", h("b", { class: "none" }, "还空着")) : null,
       leads ? null : seat("mine", ["您"], me.name || "", me.answered ? big("积分", points(me.points)) : h("b", { class: "none" }, "还没上榜")),
-      h("small", {}, (me.rank ? placeOf(me) + behind(me) : me.why === "fresh" ? "人人从 " + points(START) + " 分起步，" + (C.NEW.length && me.won + me.drawn + me.lost ? "新玩法先不计积分，答一题别的玩法就上榜" : "答一题就上榜") : "您" + WHY[me.why]) + "。", h("button", { type: "button", class: "how", on: { click: rules } }, "分是怎么算的"), status.naming && status.naming.canSet ? [" 名字可以在", h("a", { href: "/" }, "首页"), "改一次。"] : null),
+      h("small", {}, (me.rank || me.more ? placeOf(me) + behind(me) : me.why === "fresh" ? "人人从 " + points(START) + " 分起步，" + (C.NEW.length && me.won + me.drawn + me.lost ? "新玩法先不计积分，答一题别的玩法就上榜" : "答一题就上榜") : "您" + WHY[me.why]) + "。", h("button", { type: "button", class: "how", on: { click: rules } }, "分是怎么算的"), status.naming && status.naming.canSet ? [" 名字可以在", h("a", { href: "/" }, "首页"), "改一次。"] : null),
       h("small", {}, "积分只给人排名，机器队不参加。和它打，一轮一轮分胜负：同样的题，谁答对得多谁赢。" + (status.beaten ? "总账上胜过它的有 " + points(status.beaten) + " 人" + (status.beaten > 1 ? "，积分最高的当擂主。" : "，擂主换人了。") : ""))]);
     /* 每个人的分凭什么来的，都写在旁边；点一个人，下面展开分玩法的明细 */
     function cell(label, value, cls) { return h("span", { class: "f" + (cls ? " " + cls : "") }, label ? h("small", {}, label) : null, value); }
@@ -1409,8 +1410,8 @@
     function modesTable(x, heads, cells) { return h("table", {}, h("thead", {}, h("tr", {}, heads.map(function (word) { return h("th", { scope: "col" }, word); }))), h("tbody", {}, x.proof.modes.map(function (m) { return h("tr", {}, h("th", { scope: "row" }, kindName(m.mode)), cells(m).map(function (value) { return h("td", {}, value); })); }))); }
     function line(x) {
       var holds = !boss.machine && Boolean(x.boss || (x.you && boss.you));
-      return row(x.key || (x.name || "") + "|" + x.points + "|" + x.answered, (x.rank ? " top" + x.rank : "") + (x.you ? " you" : ""), [
-        h("i", {}, x.rank ? String(x.rank) : "—"), h("b", {}, h("bdi", {}, x.name || "您"), numberOf(x), holds ? h("em", { class: "crown" }, "擂主") : null, x.you ? h("em", { class: "me" }, "您") : null, x.answered < FEW ? h("em", { class: "few", title: "不到 " + FEW + " 题，名次还会动" }, "题少") : null, !holds && x.ledger.better === "you" ? h("em", { class: "beat", title: "同样的题，他真的中得比机器队多，不像是碰运气" }, "总账判胜") : null), h("strong", {}, points(x.points)), facts(x.proof, x)], function () {
+      return row(x.key || (x.name || "") + "|" + x.points + "|" + x.answered, (x.rank ? " top" + x.rank : " faint") + (x.you ? " you" : ""), [
+        h("i", {}, x.rank ? String(x.rank) : "—"), h("b", {}, h("bdi", {}, x.name || "您"), numberOf(x), holds ? h("em", { class: "crown" }, "擂主") : null, x.you ? h("em", { class: "me" }, "您") : null, x.answered < FEW ? h("em", { class: "few", title: "不到 " + FEW + " 题，先不排名次" }, "题少") : null, !holds && x.ledger.better === "you" ? h("em", { class: "beat", title: "同样的题，他真的中得比机器队多，不像是碰运气" }, "总账判胜") : null), h("strong", {}, points(x.points)), facts(x.proof, x)], function () {
         return [modesTable(x, ["玩法", "答了", "正确率", "机器队同题", "判断"], function (m) { return [points(m.n) + " 题", percent(m.got), percent(m.theirs), percent(m.chose)]; }),
           h("p", {}, "答到现在，积分里真中没中占 " + percent(x.proof.real) + "，选得好不好占 " + percent(1 - x.proof.real) + "。" + (x.proof.out ? "答过的题里有 " + points(x.proof.out) + " 题后来停用了，不动分。" : ""), "总账比了 " + points(x.ledger.n) + " 题，" + (Math.abs(x.ledger.lead) < 0.05 ? "和机器队不分上下" : (x.ledger.lead > 0 ? "领先机器队 " : "落后机器队 ") + points(Math.abs(x.ledger.lead)) + " 题") + "。" + (x.resigned ? "输的里面有 " + x.resigned + " 轮是认输或者超时。" : ""))];
       });
@@ -1422,8 +1423,8 @@
           h("p", { class: "fine" }, (gone ? "胜负和胜率只算打完的轮次，另有 " + points(gone) + " 轮对手没有打完。" : "") + "一共 " + points(guard.proof.n) + " 题，正确率 " + percent(guard.proof.got) + "。积分 " + points(guard.points) + "，只供参考，不参加排名。")];
       });
     }
-    /* 先列前五名，点一下再看后面几个；自己不在眼前这几个里，就单列在最后，写的是真名次 */
-    var few = 5, seen = top.slice(0, longer ? top.length : few), listed = seen.some(function (x) { return x.you; });
+    /* 先列前五名（frontOf），点一下再看后面几个；自己不在眼前这几个里，就单列在最后，写的是真名次 */
+    var seen = longer ? top : frontOf(top), listed = seen.some(function (x) { return x.you; });
     /* 榜分两层：先选玩法；算积分的玩法，一种题一张榜（记题的代号），还没有评分的玩法一张战绩（记玩法的代号） */
     function scoredIn(theme) { return C.modesIn(theme, C.FORMS).filter(C.scored); }
     var tabs = themes().filter(function (key) { return key !== "mix"; });
@@ -1433,26 +1434,35 @@
     var pickBoard = h("div", {}, h("div", { class: "board-tabs", role: "group", "aria-label": "看哪个玩法的榜" }, [tab("总榜", here === "all", "all")].concat(tabs.map(function (key) { return tab(THEMES[key].name, here === key, scoredIn(key)[0] || key); }))),
       here !== "all" && scoredIn(here).length > 1 ? h("div", { class: "board-tabs sub", role: "group", "aria-label": "看哪种题型的榜" }, scoredIn(here).map(function (mode) { return tab(SHORT[mode], boardOf === mode, mode); })) : null);
     if (boardOf !== "all") { (C.scored(boardOf) ? drawModeBoard : drawFightBoard)(pickBoard, me, cell); return; }
-    fill("topBoard", [h("h3", {}, "排行榜", h("small", {}, "积分只给人排名" + (status.players ? "，一共 " + points(status.players) + " 人，点一个看明细" : ""))), pickBoard,
+    fill("topBoard", [h("h3", {}, "排行榜", h("small", {}, "积分只给人排名" + (status.players ? headsOf(status) + "，点一个看明细" : ""))), pickBoard,
       guard.answered || top.length ? h("div", { class: "lines" }, guard.answered ? guardLine() : null, top.length ? [h("div", { class: "line head" }, ["", "选手", "积分", "答题", "正确率", "机器队同题", "判断", "各轮"].map(function (word) { return h("span", {}, word); })),
-        seen.map(line), listed || !me.answered || !me.rank ? null : line(Object.assign({ you: true }, me)),
-        top.length > few ? h("button", { type: "button", class: "ghost-btn more-btn", on: { click: function () { longer = !longer; drawFront(); } } }, longer ? "收起" : "再看 " + (top.length - few) + " 个") : null] : null) : null,
-      top.length ? null : h("p", { class: "empty" }, "还没有人上榜。答完第一题就上榜。"),
-      !me.answered || me.rank ? null : h("p", { class: "empty" }, "您" + WHY[me.why] + "。"),
-      top.length ? h("p", { class: "empty note" }, "总榜的积分是十二种题合起来算的。每种题另外有一张单项榜，只算那一种题，分也另外算。正确率是真中了几成。“判断”不管中没中，看选的答案本来有多大机会，每题都选机会最大的是 100%。题少的时候正确率手气太重，积分主要看判断；题越多，正确率占得越重。旧题和 pass 的不算；一点读按得了几成算。") : null]);
+        seen.map(line), listed || !me.answered || !(me.rank || me.more) ? null : line(Object.assign({ you: true }, me)), moreOf(top)] : null) : null,
+      top.length ? null : h("p", { class: "empty" }, "还没有人上榜。答完第一题就上榜，答满 " + FEW + " 题排名次。"),
+      !me.answered || me.rank || me.more ? null : h("p", { class: "empty" }, "您" + WHY[me.why] + "。"),
+      top.length ? h("p", { class: "empty note" }, "不满 " + FEW + " 题的照积分占个位置，颜色浅一些，不排名次。总榜的积分是十二种题合起来算的。每种题另外有一张单项榜，只算那一种题，分也另外算。正确率是真中了几成。“判断”不管中没中，看选的答案本来有多大机会，每题都选机会最大的是 100%。题少的时候正确率手气太重，积分主要看判断；题越多，正确率占得越重。旧题和 pass 的不算；一点读按得了几成算。") : null]);
   }
+  /* 眼前先列的几行：前五名，还有照分夹在他们中间的题少的，最多五个，答得多的先列。排了名次的不到五个，就看到底 */
+  function frontOf(top) {
+    var five = top.filter(function (x) { return x.rank; }).slice(0, 5), near = five.length < 5 ? top : top.slice(0, top.indexOf(five[4]) + 1);
+    function said(x) { return x.answered === undefined ? x.n : x.answered; }
+    var faint = near.filter(function (x) { return !x.rank; }).sort(function (a, b) { return said(b) - said(a); }).slice(0, 5);
+    return near.filter(function (x) { return x.rank || faint.indexOf(x) >= 0; });
+  }
+  function moreOf(top) { var rest = top.length - frontOf(top).length; return rest ? h("button", { type: "button", class: "ghost-btn more-btn", on: { click: function () { longer = !longer; drawFront(); } } }, longer ? "收起" : "再看 " + rest + " 个") : null; }
+  /* 榜上几个人，几个排名次 */
+  function headsOf(x) { return "，一共 " + points(x.players) + " 人" + (x.placed < x.players ? "，" + (x.placed ? "其中 " + points(x.placed) + " 人" : "都还没答够，先不") + "排名次" : ""); }
   /* 两个人起了一样的昵称，后面写上各自默认名字的编号 */
   function numberOf(x) { return x.tag ? h("small", { class: "twin", title: "有人和他同名，这是他的编号" }, x.tag) : null; }
-  /* 单项榜：只看这一种玩法自己的题，综合里答到的也算。立直、副露各算各的，按固定的份量合起来；亲手答满 LISTED 题上榜，两样都有的各至少 EACH_SIDE 题，题少的标出来，名次还不稳。
+  /* 单项榜：只看这一种玩法自己的题，综合里答到的也算。立直、副露各算各的，按固定的份量合起来；亲手答满 LISTED 题上榜，两样都有的各至少 EACH_SIDE 题，题少的标出来，照分占个位置，不排名次。
      TRUST：拿模拟的选手量过，打满 20 题、100 题，随便两个人有百分之几排得对先后 */
   var FEW = C.FEW, TRUST = { four: [78, 85], single: [80, 84], multi: [77, 82], who: [79, 88], ready: [75, 83], yaku: [81, 87], flush: [78, 87], held: [81, 87], heldfill: [79, 86], wall: [78, 84], value: [78, 83], valuefill: [77, 85] };
   function drawModeBoard(pickBoard, me, cell) {
-    var mode = boardOf, name = kindName(mode), got = modeBoards[mode], few = 5, two = C.kindsOf(mode, Object.keys(SITS)).length > 1, enough = "一共答满 " + C.LISTED + " 题" + (two ? "，立直、副露各至少 " + C.EACH_SIDE + " 题" : ""), own = got && got.own;
+    var mode = boardOf, name = kindName(mode), got = modeBoards[mode], two = C.kindsOf(mode, Object.keys(SITS)).length > 1, enough = "一共答满 " + C.LISTED + " 题" + (two ? "，立直、副露各至少 " + C.EACH_SIDE + " 题" : ""), own = got && got.own;
     /* 一点读一题能得几成，说“对几成”就错了：写得分率。别的都是一题对一个，写正确率 */
     var parts = C.fullOf(mode) > 1, rate = parts ? "得分率" : "正确率", did = parts ? "得分" : "对";
     function facts(x) { return [].concat(two ? [cell("立直", points(x.sides.riichi) + " 题"), cell("副露", points(x.sides.open) + " 题")] : cell("", points(x.n) + " 题"), cell(did, percent(x.got)), cell("机器队", percent(x.theirs), "theirs"), cell("判断", percent(x.chose))); }
     function line(x) {
-      return h("div", { class: "line top" + x.rank + (x.you ? " you" : "") }, h("i", {}, String(x.rank)), h("b", {}, h("bdi", {}, x.name || "您"), numberOf(x), x.boss ? h("em", { class: "crown" }, "擂主") : null, x.you ? h("em", { class: "me" }, "您") : null, x.few ? h("em", { class: "few", title: "不到 " + FEW + " 题" + (two ? "，或者立直、副露有一样不到 " + C.FEW_SIDE + " 题" : "") + "，名次还不稳" }, "题少") : null), h("strong", {}, points(x.points)), h("span", { class: "facts" }, facts(x)));
+      return h("div", { class: "line" + (x.rank ? " top" + x.rank : " faint") + (x.you ? " you" : "") }, h("i", {}, x.rank ? String(x.rank) : "—"), h("b", {}, h("bdi", {}, x.name || "您"), numberOf(x), x.boss ? h("em", { class: "crown" }, "擂主") : null, x.you ? h("em", { class: "me" }, "您") : null, x.few ? h("em", { class: "few", title: "不到 " + FEW + " 题" + (two ? "，或者立直、副露有一样不到 " + C.FEW_SIDE + " 题" : "") + "，先不排名次" }, "题少") : null), h("strong", {}, points(x.points)), h("span", { class: "facts" }, facts(x)));
     }
     /* 擂主也站在每张单项榜的最上面，和总榜一个样子。机器队不算积分，写胜率：同一道题，两边得的不一样的，它多得的占几成。
        擂主只有一个，照总账定；换成人当了，他在最上面单列一行，写他在这张榜上第几名、几分（服务器给的，排在第几名都列得出来），机器队写“对手” */
@@ -1461,18 +1471,17 @@
       var split, apart;
       if (!guard) return null;
       split = guard.won + guard.lost; apart = parts ? "两边得分不一样" : "两边一对一错";
-      return [!boss || boss.machine ? null : h("div", { class: "line boss" }, h("i", {}, "擂主"), h("b", {}, h("bdi", {}, boss.name), boss.you ? h("em", { class: "me" }, "您") : null), h("span", { class: "facts" }, boss.place ? [cell("", "第 " + boss.place.rank + " 名")].concat(facts(boss.place)) : cell("", "这一种还没上榜")), h("strong", {}, boss.place ? [h("small", {}, "单项分"), points(boss.place.points)] : h("small", {}, "总账判胜"))),
+      return [!boss || boss.machine ? null : h("div", { class: "line boss" }, h("i", {}, "擂主"), h("b", {}, h("bdi", {}, boss.name), boss.you ? h("em", { class: "me" }, "您") : null), h("span", { class: "facts" }, boss.place ? [cell("", boss.place.rank ? "第 " + boss.place.rank + " 名" : "题少，不排名次")].concat(facts(boss.place)) : cell("", "这一种还没上榜")), h("strong", {}, boss.place ? [h("small", {}, "单项分"), points(boss.place.points)] : h("small", {}, "总账判胜"))),
         h("div", { class: "line boss" }, h("i", {}, !boss || boss.machine ? "擂主" : "对手"), h("b", {}, h("bdi", {}, "机器队")), h("span", { class: "facts" }, guard.n ? [cell("", points(guard.n) + " 题"), cell("它" + did, percent(guard.got)), cell("大家" + did, percent(guard.people))] : null),
           h("strong", split ? { title: "同一道题，" + apart + "的有 " + points(split) + " 题，它" + (parts ? "得分高" : "对") + "的 " + points(guard.won) + " 题" } : {}, split ? [h("small", {}, "按题胜率"), percent(guard.rate)] : h("small", {}, guard.n ? "还没分出高下" : "等人来打擂")))];
     }
-    var seen = got ? got.top.slice(0, longer ? got.top.length : few) : [], listed = seen.some(function (x) { return x.you; });
-    fill("topBoard", [h("h3", {}, "单项榜 · " + name, h("small", {}, "单项分，和总榜的积分是两个数：只算" + name + "的题，综合里答到的也算" + (got && got.players ? "，一共 " + points(got.players) + " 人" : ""))), pickBoard,
+    var seen = got ? longer ? got.top : frontOf(got.top) : [], listed = seen.some(function (x) { return x.you; });
+    fill("topBoard", [h("h3", {}, "单项榜 · " + name, h("small", {}, "单项分，和总榜的积分是两个数：只算" + name + "的题，综合里答到的也算" + (got && got.players ? headsOf(got) : ""))), pickBoard,
       modeLost[mode] ? h("p", { class: "empty lost-board" }, got ? "没有更新成，列的还是刚才的。" : "这张榜没有载入成。", h("button", { type: "button", class: "ghost-btn", on: { click: function () { modeLost[mode] = false; drawFront(); refreshModes(); } } }, "再试一次")) : null,
       !got ? modeLost[mode] ? null : h("p", { class: "empty" }, "正在载入…") : !got.top.length ? h("div", { class: "lines mode" }, headLines(), h("p", { class: "empty" }, "还没有人上这张榜。" + enough + "就上榜，打一轮就够。")) : h("div", { class: "lines mode" + (two ? " two" : "") }, headLines(), h("div", { class: "line head" }, ["", "选手", "单项分"].concat(two ? ["立直", "副露"] : ["答题"], [rate, "机器队同题", "判断"]).map(function (word) { return h("span", {}, word); })),
-        seen.map(line), listed || !got.me ? null : line(got.me),
-        got.top.length > few ? h("button", { type: "button", class: "ghost-btn more-btn", on: { click: function () { longer = !longer; drawFront(); } } }, longer ? "收起" : "再看 " + (got.top.length - few) + " 个") : null),
+        seen.map(line), listed || !got.me ? null : line(got.me), moreOf(got.top)),
       got && !got.me && (got.top.length || own.points !== null) ? h("p", { class: "empty" }, me.why === "review" || me.why === "other" ? "您" + WHY[me.why] + "。" : (own.points === null ? "您还没有答过" + name + "。" : "您现在 " + points(own.points) + " 分" + (onlyOf(own.sides) ? "，只打过" + onlyOf(own.sides) : "") + "。") + (own.need.n ? needWords(own.need) + "就上这张榜。" : "")) : null,
-      got && (got.top.length || (guard && guard.n)) ? h("p", { class: "empty note" }, (guard && guard.n ? "机器队的按题胜率：同一道题，" + (parts ? "两边得分不一样的，它得分高的占几成。得分率：拿到的分占满分的几成。" : "两边一对一错的，它对的占几成。") : "") + (!got.top.length ? "" : enough + "就上榜。" + (two ? "两样各算各的，再按固定的份量合起来。" : "") + "“题少”的，名次还会动。" + (TRUST[mode] ? "拿模拟的选手量过：打满 " + FEW + " 题，随便两个人有 " + TRUST[mode][0] + "% 排得对先后，100 题 " + TRUST[mode][1] + "%；" : "") + "水平很接近的，要几百题才慢慢分得开。")) : null]);
+      got && (got.top.length || (guard && guard.n)) ? h("p", { class: "empty note" }, (guard && guard.n ? "机器队的按题胜率：同一道题，" + (parts ? "两边得分不一样的，它得分高的占几成。得分率：拿到的分占满分的几成。" : "两边一对一错的，它对的占几成。") : "") + (!got.top.length ? "" : enough + "就上榜；答满 " + FEW + " 题" + (two ? "，两样各至少 " + C.FEW_SIDE + " 题" : "") + "才排名次，在那以前照分占个位置，颜色浅一些。" + (two ? "两样各算各的，再按固定的份量合起来。" : "") + (TRUST[mode] ? "拿模拟的选手量过：打满 " + FEW + " 题，随便两个人有 " + TRUST[mode][0] + "% 排得对先后，100 题 " + TRUST[mode][1] + "%；" : "") + "水平很接近的，要几百题才慢慢分得开。")) : null]);
   }
   /* 新玩法的榜：还没有评分，只看和机器队打的轮次，按胜率排。一两轮说明不了什么，不满几轮的排在后面 */
   function drawFightBoard(pickBoard, me, cell) {
@@ -1509,7 +1518,7 @@
   function refreshFront() {
     if (!status || busy || document.hidden || !$("lobby").classList.contains("is-active")) return;
     if (status.unfinished && status.unfinished.until && Date.now() + skew >= Date.parse(status.unfinished.until)) { recheck(); return; } /* 没打完的那一轮到点了 */
-    api.board().then(function (r) { ["top", "players", "beaten", "machine", "champion", "player"].forEach(function (key) { status[key] = r[key]; }); drawFront(); }, function () { /* 下一次再试 */ });
+    api.board().then(function (r) { ["top", "players", "placed", "beaten", "machine", "champion", "player"].forEach(function (key) { status[key] = r[key]; }); drawFront(); }, function () { /* 下一次再试 */ });
     refreshModes();
   }
   /* 上一轮放着没打，超时判负了：回来的时候说一次，点了“知道了”就不再出来 */
@@ -1647,18 +1656,18 @@
         h("li", {}, "不是一判到底：后来总账被追平，或者领先的那一点又说不准了，擂主和牌子都还回去，再打出来再算。"),
         h("li", {}, "至少要比满 100 题。比机器队准得越多，分出来得越快；差得不多的，要打上一两千题。"))),
       h("details", { class: "panel how-points more" }, h("summary", {}, "名次和积分的细则"), h("ul", {},
-        h("li", {}, "积分只给人排名，从第 1 名排起。机器队单独摆在榜的最上面，写的是按轮胜率：和所有人打完的轮次里，它赢了几成，平的不算赢，对手认输、超时的不算在里面。它的正确率和积分收在它那一行的明细里，积分只供参考。"),
+        h("li", {}, "答完第一题就上榜，答满 " + FEW + " 题才排名次。不满 " + FEW + " 题的照积分占个位置，颜色浅一些，不算第几名，也当不了榜首：题太少，分还说明不了什么。积分只给人排名，从第 1 名排起。机器队单独摆在榜的最上面，写的是按轮胜率：和所有人打完的轮次里，它赢了几成，平的不算赢，对手认输、超时的不算在里面。它的正确率和积分收在它那一行的明细里，积分只供参考。"),
         h("li", {}, "每题记两份。一份看选得好不好，算法见上面：答对的不扣，没中的多扣一点找回来，平均下来正好是少了的机会。所以平均得分越高的选法，平均记的分也越高；换算成榜上的分要取整，偶尔会差不到 1 分。扣得再多，也不超过这题满分的五倍。"),
         h("li", {}, "另一份看真中没中。这一份手气重，所以先占得少：20 题一成，100 题近三成，300 题一半，1000 题近八成。打得越多，越是真中了多少说了算，不管机会是谁估的。"),
         h("li", {}, "能读出来的东西越多的题，分越重；本来就没多少可读的，选错也扣不了几分。选了机会最大的却没中，也只在真中没中那一份里少一点。题打得越多，一题动得越少。"),
         h("li", {}, "20 题就能在一定程度上看出您的读牌水平。打得多不会多给分，只会量得更准。同样这些题、同样的答案，先答后答最后的分一样，只是当时一题动多少不一样。"),
-        h("li", {}, "1500 分是正中间：题数多了，每题都选得最好、手气平平的到 2500 分上下，只会基本功的在 900 分上下。真的中得越多，分越高，上面不封顶。答完第一题就上榜，同分算同一名。认输、超时的时候桌上没答的那一题，分按答错扣；答题数、正确率里没有它，因为没有作答，看不出读得准不准。总账判您更准的时候，要先把它赔出去，见上面。"),
+        h("li", {}, "1500 分是正中间：题数多了，每题都选得最好、手气平平的到 2500 分上下，只会基本功的在 900 分上下。真的中得越多，分越高，上面不封顶。同分算同一名。认输、超时的时候桌上没答的那一题，分按答错扣；答题数、正确率里没有它，因为没有作答，看不出读得准不准。总账判您更准的时候，要先把它赔出去，见上面。"),
         h("li", {}, "一个答案有几成机会，是机器队事先算好的，" + (fact("level") ? "拿现在场上 " + points(fact("level").n) + " 道题的真实结果分题型核对过，平均说几成就中几成，最多的一种差 " + (100 * fact("level").whole).toFixed(1) + " 个百分点；每种再按把握大小分五档看，最多的一档差 " + (100 * fact("level").five).toFixed(1) + " 个，" : "") + "单独一题出入更大。它也有看不出来的东西，所以题多了以后主要看真中没中。"),
         h("li", {}, "什么算铳牌：他听着、荣和得了、而且还打得出来的牌，不一定是您手里有的。四枚都打出来、副露掉或者在他自己手里的，谁也打不出来，不算。"),
         h("li", {}, "单项填空和一点读 34 种牌都能选，选到现物也不提醒，照样算答错。"),
         h("li", {}, "每种题各算各的水平，按固定的份量合成总分：" + status.player.byMode.filter(function (x) { return stocked(x.mode); }).map(function (x) { return kindName(x.mode) + " " + Math.round(100 * x.weight) + "%"; }).join("，") + "。没打过的，照打过的水平打三折来估：只打一种，选得再好也只到 1900 分上下，几种都打才上得去。"),
-        h("li", {}, "单项榜：每种题各有一张，分也另外算，和总榜的积分是两个数。最上面的机器队写的是按题胜率：同一道题两边得的不一样的，它多得的占几成；总榜上写的是按轮胜率。换了人当擂主，他在每张单项榜的最上面另有一行，写着他在这张榜上第几名。单项分只看这一种题，综合里答到的也算，别的题打得怎样不掺进来；每答一题，两个分各动了多少都写着。立直和副露各算各的水平，再按固定的份量合起来，和两样各打一半的人一样算。亲手答满 " + C.LISTED + " 题、两样各至少 " + C.EACH_SIDE + " 题就上榜；只有副露的几种，答满 " + C.LISTED + " 题就行。"),
-        h("li", {}, "单项榜准不准，拿模拟的选手量过：打满 " + FEW + " 题，随便挑两个人，大约四回里有三回排得对先后；打满 100 题有八成多，和总榜差不多准。两个水平很接近的人，20 题分不出高下，300 题也只有六七成把握。不到 " + FEW + " 题，或者立直、副露有一样不到 " + C.FEW_SIDE + " 题的，标着“题少”，名次还会动。答题数和正确率照当时打的写，后来停用的题也在里面，只是不动分。"),
+        h("li", {}, "单项榜：每种题各有一张，分也另外算，和总榜的积分是两个数。最上面的机器队写的是按题胜率：同一道题两边得的不一样的，它多得的占几成；总榜上写的是按轮胜率。换了人当擂主，他在每张单项榜的最上面另有一行，写着他在这张榜上第几名。单项分只看这一种题，综合里答到的也算，别的题打得怎样不掺进来；每答一题，两个分各动了多少都写着。立直和副露各算各的水平，再按固定的份量合起来，和两样各打一半的人一样算。亲手答满 " + C.LISTED + " 题、两样各至少 " + C.EACH_SIDE + " 题就上榜；只有副露的几种，答满 " + C.LISTED + " 题就行。名次和总榜一个规矩：答满 " + FEW + " 题才排，分立直、副露的，两样还要各至少 " + C.FEW_SIDE + " 题。"),
+        h("li", {}, "单项榜准不准，拿模拟的选手量过：打满 " + FEW + " 题，随便挑两个人，大约四回里有三回排得对先后；打满 100 题有八成多，和总榜差不多准。两个水平很接近的人，20 题分不出高下，300 题也只有六七成把握。不到 " + FEW + " 题，或者立直、副露有一样不到 " + C.FEW_SIDE + " 题的，标着“题少”，不排名次。答题数和正确率照当时打的写，后来停用的题也在里面，只是不动分。"),
         h("li", {}, "pass：开局每 10 题送 1 次，以后每答对一题多 1 次（一点读要得一半以上）。pass 掉的题按您自己的水平打折算，起先折掉三成；一种玩法 pass 得越多，折得越多。头一题就 pass 大约少十几分，答过十来题以后七八分，五十题以后一两分。"),
         status.idleHours ? h("li", {}, "时限：" + idleWords() + "答一题、pass 一题、翻开下一题，都从头再算 " + status.idleHours + " 小时。到了时间，桌上没答的那一题按答错扣分，还没翻开的不算。退出、关掉网页都不要紧，时间没到，回来接着打。") : null,
         h("li", {}, "一道题只给一个人算分：题目先出没人见过的，新题出完了才出旧题，旧题不动分。发给您的这一轮，别人这时候抽不到。做过的题不会再出。停用的题，答过它的人都不再动分，答题数和正确率里还留着；改过以后换个题号重出的，还算同一道题，做过、看过的人不会再碰到。" + (status.quota ? "每人每天最多打 " + status.quota.perDay + " 题。" : "")),
@@ -1684,12 +1693,12 @@
       var rows = Object.keys(groups).map(function (key) { return groups[key]; }).sort(function (a, b) { return (b.better - b.worse) / b.n - (a.better - a.worse) / a.n; });
       badge(me);
       $("record").replaceChildren.apply($("record"), [
-        h("div", { class: "tiles3" }, [["积分", me.answered ? points(me.points) : "—", me.answered ? "上下 " + points(me.spread) : ""], ["名次", me.rank ? "第 " + me.rank + " 名" : "—", me.rank ? "只在人类队里排" : ""], ["正确率", me.answered ? percent(me.proof.got) : "—", me.answered ? "机器队同题 " + percent(me.proof.theirs) : ""], ["判断", me.answered ? percent(me.proof.chose) : "—", me.answered ? "每题都选最好的是 100%" : ""], ["各轮", tally(me)], ["答了", points(me.answered) + " 题"]].map(function (x) { return h("div", {}, h("span", {}, x[0]), h("b", {}, x[1], x[2] ? h("small", {}, x[2]) : null)); })),
+        h("div", { class: "tiles3" }, [["积分", me.answered ? points(me.points) : "—", me.answered ? "上下 " + points(me.spread) : ""], ["名次", me.rank ? "第 " + me.rank + " 名" : "—", me.rank ? "只在人类队里排" : me.more ? "再答 " + me.more + " 题就排" : ""], ["正确率", me.answered ? percent(me.proof.got) : "—", me.answered ? "机器队同题 " + percent(me.proof.theirs) : ""], ["判断", me.answered ? percent(me.proof.chose) : "—", me.answered ? "每题都选最好的是 100%" : ""], ["各轮", tally(me)], ["答了", points(me.answered) + " 题"]].map(function (x) { return h("div", {}, h("span", {}, x[0]), h("b", {}, x[1], x[2] ? h("small", {}, x[2]) : null)); })),
         ledgerEl(me.ledger),
         r.rounds.length ? h("section", { class: "panel" }, h("h3", {}, "分数走势"), curve(r.rounds, me.points - r.pending)) : null,
         h("section", { class: "panel" }, h("h3", {}, "各种题的单项分", h("small", {}, "和单项榜上的是同一个数")),
           h("div", { class: "modes" }, me.byMode.filter(function (x) { return stocked(x.mode); }).map(function (x) {
-            return h("div", {}, h("b", {}, kindName(x.mode), h("small", {}, "占 " + Math.round(100 * x.weight) + "%")), h("div", { class: x.answered ? "bar" : "bar blank" }, h("i", { style: "width:" + Math.min(100, (x.answered ? x.alone : x.points) / 25) + "%" })), h("strong", {}, x.answered ? points(x.alone) : "未测"), h("span", {}, x.answered ? (onlyOf(x.sides) ? "只打过" + onlyOf(x.sides) + "，" : "") + "答了 " + points(x.answered) + " 题" + (x.rank ? "，单项第 " + x.rank + " 名" : x.need.n ? "，" + needWords(x.need) + "上单项榜" : "") : "先按 " + points(x.points) + " 分估"));
+            return h("div", {}, h("b", {}, kindName(x.mode), h("small", {}, "占 " + Math.round(100 * x.weight) + "%")), h("div", { class: x.answered ? "bar" : "bar blank" }, h("i", { style: "width:" + Math.min(100, (x.answered ? x.alone : x.points) / 25) + "%" })), h("strong", {}, x.answered ? points(x.alone) : "未测"), h("span", {}, x.answered ? (onlyOf(x.sides) ? "只打过" + onlyOf(x.sides) + "，" : "") + "答了 " + points(x.answered) + " 题" + (x.rank ? "，单项第 " + x.rank + " 名" : x.need.n ? "，" + needWords(x.need) + "上单项榜" : x.listed ? "，" + needWords(x.due) + "排单项名次" : "") : "先按 " + points(x.points) + " 分估"));
           })), h("p", { class: "empty" }, me.answered ? "您答了 " + points(me.proof.n) + " 题，积分里真中没中占 " + percent(me.proof.real) + "，选得好不好占 " + percent(1 - me.proof.real) + "。打得越多，真中没中占得越重。" : "题少的时候积分主要看选得好不好，打得越多，真中没中占得越重。"),
           h("p", { class: "empty" }, "单项分只看这种玩法自己的题，立直、副露按固定的份量合起来。总分按上面写的几成合起来，题少的玩法先往您别的玩法的水平靠一点，所以不正好是单项分的平均。没打过的玩法，先照打过的水平打三折来估：只打一种，选得再好总分也只到 1900 分上下；想再往上就得几种都打。")),
         h("section", { class: "panel" }, h("h3", {}, "在哪里赢了机器队", h("small", {}, "两边都答了的题，一题一题比")),

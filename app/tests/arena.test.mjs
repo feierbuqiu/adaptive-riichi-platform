@@ -571,8 +571,11 @@ test("points rank people only: the machine team has no place, and it is the cham
   assert.deepEqual([await title(), await order(), (await h.get("board")).players], [["机器队", true, false, null, 0], [], 0]); // nobody has played, as after a reset: it is there from the start
   const { over } = await h.play(await h.post("start", setup({ passes: false })), wrong);
   assert.equal(over.result, "loss");
+  const early = await h.get("board");
+  assert.deepEqual([await order(), early.players, early.placed, early.player.rank, early.player.why, early.player.more], [[[human("u1"), false, null]], 1, 0, null, "few", 10]); // ten answers: on the board, without a place
+  await h.play(await h.post("start", setup({ passes: false })), wrong);
   const alone = await h.get("board");
-  assert.deepEqual([await order(), alone.players, alone.player.rank, alone.player.best, "rank" in alone.machine], [[[human("u1"), false, 1]], 1, 1, null, false]); // poor answers, and still the first of the people
+  assert.deepEqual([await order(), alone.players, alone.placed, alone.player.rank, alone.player.best, alone.player.more, "rank" in alone.machine], [[[human("u1"), false, 1]], 1, 1, 1, null, 0, false]); // poor answers, and still the first of the people
   for (const [who, level] of [["a", 3], ["b", 2.5], ["c", -0.4]]) place(h, who, level); // far more points than the machine team can have
   assert.deepEqual([(await order()).map((x) => x[0]).slice(0, 2), await title()], [["a", "b"].map(human), ["机器队", true, false, null, 0]]); // points alone do not make anybody the champion
   assert.deepEqual([await gap("a"), await gap("b"), await gap("c")].map(([rank, best]) => [rank > 2 ? 3 : rank, best]), [[1, null], [2, 4500], [3, 4500]]); // how far everybody is from the best of the people
@@ -863,11 +866,16 @@ test("a board for every kind of question: ranked by that kind alone, one and the
   let last = null;
   for (const [who, one, two] of [["a", "2m", "9m"], ["b", "1m", "5p"]]) { h.who = who; h.at = who; await h.play(await h.post("start", setup(both)), () => one); last = await h.play(await h.post("start", setup({ ...both, mode: "single" })), () => two); }
   const first = await h.get("modes?mode=four"), second = await h.get("modes?mode=single"), { player } = await h.get("record");
-  assert.deepEqual([first.players, first.top.map((x) => x.you), first.top.map((x) => x.rank), first.me.rank, first.top.map((x) => [x.n, x.sides, x.few])], [2, [false, true], [1, 2], 2, [[10, { riichi: 5, open: 5 }, true], [10, { riichi: 5, open: 5 }, true]]]);
-  assert.deepEqual([second.top.map((x) => x.you), second.me.rank], [[true, false], 1]);
+  assert.deepEqual([first.players, first.top.map((x) => x.you), first.top.map((x) => x.rank), first.me.rank, first.placed, first.top.map((x) => [x.n, x.sides, x.few])], [2, [false, true], [null, null], null, 0, [[10, { riichi: 5, open: 5 }, true], [10, { riichi: 5, open: 5 }, true]]]); // on the board, best first, without a place
+  assert.deepEqual([second.top.map((x) => x.you), second.me.rank], [[true, false], null]);
   assert.ok(first.top[0].points > 1500 && first.top[1].points < 1500 && second.top[0].points > 1500 && second.top[1].points < 1500);
-  for (const [mode, board] of [["four", first], ["single", second]]) for (const list of [player.byMode, last.modes]) { const mine = list.find((x) => x.mode === mode); assert.deepEqual([mine.alone, mine.rank, mine.players, mine.need], [board.me.points, board.me.rank, 2, { n: 0, sides: [] }]); } // the record, the end of a round and the board
+  for (const [mode, board] of [["four", first], ["single", second]]) for (const list of [player.byMode, last.modes]) { const mine = list.find((x) => x.mode === mode); assert.deepEqual([mine.alone, mine.listed, mine.rank, mine.players, mine.placed, mine.need, mine.due], [board.me.points, true, null, 2, 0, { n: 0, sides: [] }, { n: 10, sides: [["riichi", 3], ["open", 3]] }]); } // the record, the end of a round and the board
   assert.deepEqual((({ mode, players, top, me, own }) => [mode, players, top, me, own])(await h.get("modes?mode=who")), ["who", 0, [], null, { points: null, sides: { open: 0 }, need: { n: 10, sides: [] } }]);
+  // twenty of a kind, at least eight of each, and there is a place: the same number everywhere
+  for (const [who, one] of [["a", "2m"], ["b", "1m"]]) { h.who = who; h.at = who; last = await h.play(await h.post("start", setup(both)), () => one); }
+  const full = await h.get("modes?mode=four"), told = (await h.get("record")).player.byMode[0];
+  assert.deepEqual([full.players, full.placed, full.top.map((x) => [x.rank, x.few, x.n]), full.me.rank], [2, 2, [[1, false, 20], [2, false, 20]], 2]);
+  for (const mine of [told, last.modes[0]]) assert.deepEqual([mine.alone, mine.rank, mine.players, mine.placed, mine.due.n], [full.me.points, 2, 2, 2, 0]);
   // one round of a kind puts somebody on its board, nine answers do not
   h.who = "c"; h.at = "c";
   const few = await h.post("start", setup(both));
@@ -875,7 +883,7 @@ test("a board for every kind of question: ranked by that kind alone, one and the
   const nearly = await h.get("modes?mode=four");
   assert.deepEqual([nearly.players, nearly.me, nearly.own.need.n, nearly.own.points > 1500, (await h.get("record")).player.byMode[0].rank], [2, null, 1, true, null]);
   const { modes } = await h.post("answer", { roundId: few.roundId, seq: 9, answer: "2m" }), there = await h.get("modes?mode=four");
-  assert.deepEqual([there.players, there.me.n, there.own.need.n, modes[0].rank], [3, 10, 0, there.me.rank]);
+  assert.deepEqual([there.players, there.placed, there.me.n, there.own.need.n, there.me.rank, modes[0].rank, there.top.filter((x) => x.rank).map((x) => x.rank)], [3, 2, 10, 0, null, null, [1, 2]]); // listed between the others, counted in nobody's place
   // giving up on the tenth: it costs as much as a wrong answer, but it is no answer of his own and is in no count
   h.who = "d"; h.at = "d";
   const left_ = await h.post("start", setup(both));
@@ -888,12 +896,12 @@ test("a board for every kind of question: ranked by that kind alone, one and the
   const side = await h.get("modes?mode=four");
   assert.deepEqual([side.me, side.own.sides, side.own.need, side.own.points > 1500], [null, { riichi: 0, open: 20 }, { n: 4, sides: [["riichi", 4]] }, true]);
   h.who = "b";
-  assert.deepEqual(player.byMode.filter((x) => x.rank === null).map((x) => x.mode), core.ALL.filter((mode) => !["four", "single"].includes(mode)));
+  assert.deepEqual(player.byMode.filter((x) => !x.listed).map((x) => x.mode), core.ALL.filter((mode) => !["four", "single"].includes(mode)));
   assert.doesNotMatch(JSON.stringify(first), /identity|skill|state|"id"/);
   for (const bad of ["", "?mode=mix", "?mode=constructor", "?mode=four%27"]) assert.equal((await h.call("GET", `modes${bad}`)).status, 400, bad);
   h.db.exec("UPDATE arena_players SET review = 'hide' WHERE identity_id = 'a'");
   const left = await h.get("modes?mode=four");
-  assert.deepEqual([left.players, left.me.rank], [2, 2]);
+  assert.deepEqual([left.players, left.placed, left.me.rank], [2, 1, 1]);
   h.who = "a";
   assert.equal((await h.get("modes?mode=four")).me, null);
 });
@@ -901,8 +909,8 @@ test("a board for every kind of question: ranked by that kind alone, one and the
 test("a question taken out later: the board of one kind, the record and the big board still tell the same answers and the same share right", async () => {
   const h = harness([...many(60), ...many(60, four, "riichi")]), both = { sits: ["riichi", "open"], passes: false };
   await h.play(await h.post("start", setup(both)), (_, seq) => (seq ? "2m" : "1m")); // ten answers, one of them wrong
-  const told = async () => { const board = await h.get("modes?mode=four"), { player } = await h.get("record"), mode = player.byMode[0]; return { row: [board.me.n, board.me.got, board.me.sides.riichi + board.me.sides.open], record: [mode.answered, mode.rank], big: [player.proof.n, player.proof.got], points: board.me.points }; };
-  const before = await told(); assert.deepEqual([before.row, before.record, before.big], [[10, 0.9, 10], [10, 1], [10, 0.9]]);
+  const told = async () => { const board = await h.get("modes?mode=four"), { player } = await h.get("record"), mode = player.byMode[0]; return { row: [board.me.n, board.me.got, board.me.sides.riichi + board.me.sides.open], record: [mode.answered, mode.listed], big: [player.proof.n, player.proof.got], points: board.me.points }; };
+  const before = await told(); assert.deepEqual([before.row, before.record, before.big], [[10, 0.9, 10], [10, true], [10, 0.9]]);
   const ids = h.db.prepare("SELECT question_id AS id FROM arena_answers ORDER BY seq").all().map((x) => x.id);
   for (const id of [ids[0], ids[1], ids[2]]) { // the wrong one, then two right ones: he stays where he was, and only the points move
     assert.equal((await h.admin("POST", `questions/${id}`, { action: "withdraw" })).status, 200); h.who = "u1";
@@ -952,17 +960,77 @@ test("the board: ten places, numbers instead of names, no ids, your own rank, on
   assert.deepEqual([(await h.get("board")).player.why, (await h.get("board")).players], ["other", 12]);
 });
 
+test("fewer than twenty answers: listed where the points put him, without a place, counted in nobody's, and never the first", async () => {
+  const h = harness(many(60)), human = (who) => nameFor(null, who), see = async (who) => { h.who = who; return h.get("board"); };
+  for (let i = 1; i <= 13; i += 1) place(h, `p${i}`, 1 - i / 20); // 2450, 2400 and so on down to 1850, two hundred answers each
+  const some = [["f1", 2, 19], ["f2", 1.5, 1], ["f3", 0.93, 7], ["f4", 0.72, 12], ["f5", 0.2, 19] /* below the tenth */];
+  for (const [who, level, answered] of some) place(h, who, level, { answered });
+  let { top, players, placed, player } = await see("p2");
+  assert.deepEqual(top.map((x) => [x.name, x.rank]), [["f1", null], ["f2", null], ["p1", 1], ["f3", null], ["p2", 2], ["p3", 3], ["p4", 4], ["p5", 5], ["f4", null], ["p6", 6], ["p7", 7], ["p8", 8], ["p9", 9], ["p10", 10]].map(([who, rank]) => [human(who), rank])); // ten who have a place, and the others between them
+  assert.deepEqual([players, placed, player.rank, player.next, player.best], [18, 13, 2, 2450, 2450]); // how far he is from the first is told from the first who has a place
+  assert.deepEqual([(await see("p1")).player.next, (await see("p13")).player.rank], [null, 13]);
+  for (const [who, , answered] of some) { player = (await see(who)).player; assert.deepEqual([player.rank, player.next, player.best, player.why, player.more], [null, null, null, "few", 20 - answered], who); }
+  assert.deepEqual([(await see("f1")).champion.name, (await see("nobody")).player.why], ["机器队", "fresh"]);
+  // the twentieth answer brings the place
+  h.db.exec("UPDATE arena_players SET answered = 20 WHERE identity_id = 'f1'");
+  ({ top, placed, player } = await see("f1")); assert.deepEqual([top[0].rank, top[2].rank, placed, player.rank, player.why, player.more], [1, 2, 14, 1, null, 0]);
+  // passers-by may be many: at most ten of them are listed, whoever has answered most, and nobody's place changes
+  for (let i = 0; i < 40; i += 1) place(h, `g${i}`, 0.6 + i / 100, { answered: 1 + (i % 18) });
+  ({ top, players, placed } = await see("p3")); const faint = top.filter((x) => x.rank === null);
+  assert.deepEqual([top.filter((x) => x.rank).map((x) => x.rank), faint.length, players, placed], [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 10, 58, 14]);
+  assert.ok(faint.every((x) => x.answered >= 14) && top.every((x, i) => !i || top[i - 1].points >= x.points), faint.map((x) => x.answered).join());
+});
+
+test("the page and those without a place: paler, a dash instead of a number, the first of the board and its first five are those who have one", async () => {
+  const h = harness(many(60)); h.db.exec("INSERT INTO identities (id, nickname, excluded_from_board) VALUES ('u1', NULL, 0)");
+  for (const [who, level, answered] of [["f1", 2, 7], ["f2", 1.6, 3]]) place(h, who, level, { answered });
+  const page = await visitOf(h), { $, $$ } = page, name = (who) => nameFor(null, who), look = async () => { for (const tick of page.ticks) tick(); await page.settle(); return $$("#topBoard .lines .line").filter((x) => !x.classList.contains("head") && !x.classList.contains("boss")).map((x) => [x.querySelector("i").textContent, x.querySelector("bdi").textContent, x.classList.contains("faint"), x.classList.contains("top1")]); }, front = () => $("#tallyAll").textContent, button = () => $("#topBoard .more-btn");
+  // nobody has twenty yet: they are listed, and the head of the board is empty
+  assert.deepEqual(await look(), [["—", name("f1"), true, false], ["—", name("f2"), true, false]]);
+  assert.match(front(), /榜首答满 20 题才排名次还空着您/); assert.match($("#topBoard h3").textContent, /一共 2 人，都还没答够，先不排名次，点一个看明细/); assert.equal(button(), null);
+  for (let i = 1; i <= 7; i += 1) place(h, `p${i}`, 1 - i / 20);
+  for (let i = 0; i < 7; i += 1) place(h, `g${i}`, 0.93 - i / 1000, { answered: 10 + i });
+  const rows = await look(), listed = rows.filter((x) => x[0] !== "—"), faint = rows.filter((x) => x[0] === "—");
+  assert.deepEqual(listed, [1, 2, 3, 4, 5].map((i) => [String(i), name(`p${i}`), false, i === 1])); // gold goes to the first who has a place
+  assert.deepEqual([faint.length, faint.every((x) => x[2] && !x[3]), faint.map((x) => x[1]).sort()], [5, true, ["g2", "g3", "g4", "g5", "g6"].map(name).sort()]); // five at most to begin with, whoever has answered most
+  assert.match(front(), new RegExp(`榜首${name("p1")}积分2450您`)); assert.match($("#topBoard h3").textContent, /一共 16 人，其中 7 人排名次/); assert.match($("#topBoard").textContent, /不满 20 题的照积分占个位置，颜色浅一些，不排名次。/);
+  assert.equal(button().textContent, "再看 6 个"); await page.press(button()); assert.deepEqual([(await look()).length, button().textContent], [16, "收起"]); await page.press(button()); assert.equal((await look()).length, 10);
+  // his own line: where he stands, and what is missing; not in sight, it comes last
+  place(h, "u1", -0.5, { answered: 8 }); const own = (await look()).at(-1);
+  assert.deepEqual(own, ["—", name("u1"), true, false]); assert.match(front(), /您逍遥雀士.{4}积分\d+再答 12 题就排名次。/); assert.match($("#topBoard .line.you").textContent, /题少/);
+  h.db.exec("UPDATE arena_players SET answered = 20 WHERE identity_id = 'u1'"); assert.deepEqual((await look()).at(-1), ["8", name("u1"), false, false]); assert.match(front(), /人类队第 8 名，离榜首 \d+ 分。/); assert.doesNotMatch($("#topBoard .line.you").textContent, /题少/);
+  await page.press($$("#tabs button").find((x) => x.getAttribute("data-to") === "record")); assert.match($("#record .tiles3").textContent, /名次第 8 名只在人类队里排/);
+  assert.doesNotMatch($("body").textContent, /undefined|NaN/);
+});
+
+test("the boards of one kind go by the same rule: twenty of the kind, at least eight of each opponent, or no place", async () => {
+  const h = harness([...many(60), ...many(60, four, "riichi")]), human = (who) => nameFor(null, who);
+  const seat = (who, level, riichi, open) => { place(h, who, level); const state = stateAt(level); [["riichi", riichi], ["open", open]].forEach(([sit, said]) => Object.assign(state.by.four.sides[sit], { n: said, full: 1e6, judged: level * 1e6, real: level * 1e6, said, quit: 0 })); Object.assign(state.by.four, { said: riichi + open, got: 10, theirs: 10, value: 10, best: 20 }); h.db.prepare("UPDATE arena_players SET state = ? WHERE identity_id = ?").run(JSON.stringify(state), who); };
+  seat("a", 1, 10, 9); seat("b", 0.9, 30, 7); seat("c", 0.8, 12, 8); seat("d", 0.5, 40, 40); seat("e", 0.7, 5, 5);
+  h.who = "b"; const board = await h.get("modes?mode=four"), own = (await h.get("record")).player.byMode[0];
+  assert.deepEqual(board.top.map((x) => [x.name, x.rank, x.few]), [["a", null, true], ["b", null, true], ["c", 1, false], ["e", null, true], ["d", 2, false]].map(([who, ...rest]) => [human(who), ...rest]));
+  assert.deepEqual([board.players, board.placed, board.me.rank, board.me.due, own.rank, own.listed, own.due.n], [5, 2, null, { n: 1, sides: [["open", 1]] }, null, true, 1]);
+  judged(h, "a"); h.who = "c"; const { champion, me } = await h.get("modes?mode=four"); assert.deepEqual([champion.place.rank, champion.place.few, me.rank], [null, true, 1]); // the champion may have few of this kind
+  h.db.exec("INSERT INTO identities (id, nickname, excluded_from_board) VALUES ('u1', NULL, 0)"); h.who = "u1"; const page = await visitOf(h), { $, $$ } = page, tab = (word) => page.press($$("#topBoard .board-tabs button").find((x) => x.textContent === word));
+  await tab("读铳牌"); await tab("四选一");
+  assert.deepEqual($$("#topBoard .lines .line").filter((x) => !x.classList.contains("head")).map((x) => [x.querySelector("i").textContent, x.classList.contains("faint"), x.classList.contains("top1")]), [["擂主", false, false], ["对手", false, false], ["—", true, false], ["—", true, false], ["1", false, true], ["—", true, false], ["2", false, false]]);
+  assert.match($("#topBoard .line.boss").textContent, new RegExp(`^擂主${human("a")}题少，不排名次`)); assert.match($("#topBoard").textContent, /一共 5 人，其中 2 人排名次.*答满 20 题，两样各至少 8 题才排名次，在那以前照分占个位置，颜色浅一些。/); assert.doesNotMatch($("#topBoard").textContent, /undefined|NaN|null/);
+});
+
 test("everybody is on the board from the first answer on, and a lucky round does not make anybody better than the machine team", async () => {
   const h = harness(many(60));
   place(h, "a", -0.3); place(h, "b", 1.4);
   const begun = await h.post("start", setup({ passes: false }));
   assert.deepEqual([(await h.get("status")).player.why, (await h.get("board")).players], ["fresh", 2]);
   const first = await h.post("answer", { roundId: begun.roundId, seq: 0, answer: "2m" });
-  assert.deepEqual([first.ladder.rank, first.ladder.players], [2, 3]); // the machine team is not one of them
+  assert.deepEqual([first.ladder.rank, first.ladder.more, first.ladder.players, first.ladder.placed, first.ladder.moved], [null, 19, 3, 2, 0]); // the machine team is not one of them; nineteen to go until he has a place
   const { top } = await h.get("board");
-  assert.deepEqual(top.map((x) => [x.name, x.rank, x.you]), [["b", 1, false], ["u1", 2, true], ["a", 3, false]].map(([who, ...rest]) => [nameFor(null, who), ...rest]));
+  assert.deepEqual(top.map((x) => [x.name, x.rank, x.you]), [["b", 1, false], ["u1", null, true], ["a", 2, false]].map(([who, ...rest]) => [nameFor(null, who), ...rest])); // where his points put him, and counted in nobody's place
   const { over, player, beaten } = await h.play((await h.get("status")).unfinished, right);
-  assert.deepEqual([over.result, player.rank, player.ledger.n, player.ledger.better, beaten], ["win", 2, 10, null, 0]); // ten out of ten: still behind the strong reader, and nothing is proven
+  assert.deepEqual([over.result, player.rank, player.more, player.ledger.n, player.ledger.better, beaten], ["win", null, 10, 10, null, 0]); // ten out of ten: nothing is proven
+  const again = await h.post("start", setup({ passes: false }));
+  for (let seq = 0; seq < 9; seq += 1) assert.deepEqual((({ rank, more, moved }) => [rank, more, moved])((await h.post("answer", { roundId: again.roundId, seq, answer: "2m" })).ladder), [null, 9 - seq, 0]);
+  assert.deepEqual((({ rank, more, moved, placed }) => [rank, more, moved, placed])((await h.post("answer", { roundId: again.roundId, seq: 9, answer: "2m" })).ladder), [2, 0, 0, 3]); // the twentieth brings the place, still behind the strong reader; there was none to come up from
   h.db.prepare("UPDATE arena_players SET ledger = ? WHERE identity_id = 'b'").run(JSON.stringify({ ...core.newLedger(), n: 500, lead: 80, beaten: 420, holds: 1 }));
   h.db.exec("UPDATE arena_players SET beaten = 420 WHERE identity_id = 'b'");
   const after = await h.get("board");
@@ -1610,7 +1678,7 @@ test("giving up on hard questions makes nobody the champion, and an account that
   // the same person again, first seen with a round he only looked at: his place is the account that has answers
   const two = harness(many(60)); two.db.exec("INSERT INTO identity_cluster_members VALUES ('look', 'p', 1), ('play', 'p', 1)");
   two.who = "look"; await two.post("resign", { roundId: (await two.post("start", setup())).roundId }); two.who = "play"; await two.play(await two.post("start", setup()), right);
-  const board = await two.get("board"); assert.deepEqual([board.players, board.top.map((x) => x.name), board.player.rank], [1, [nameFor(null, "play")], 1]);
+  const board = await two.get("board"); assert.deepEqual([board.players, board.top.map((x) => x.name), board.player.why], [1, [nameFor(null, "play")], "few"]);
 });
 
 test("many rounds run out at once: a moment at a time, nobody waits for it, and one that cannot be settled does not hold up the others", async () => {
@@ -1837,7 +1905,7 @@ async function walk(page, settle, newer = 0) {
     assert.match($(".seal-check").textContent, /核对一致/);
     assert.match($(".final .ledger p").textContent, m < 9 ? /分不出|不分上下/ : /分不出|不分上下|机器队读得更准/); // blind clicking is found out in the end
     assert.match($(".final").textContent, m ? /不看中没中，选得怎么样.*真得了.*照机会该得.*多得少得.*您\d.*一轮里多半是手气.*这个玩法您一共答了 \d+ 题/ : /不看中没中，选得怎么样.*真得了.*照机会该得.*多得少得.*您\d.*一轮里多半是手气/);
-    assert.match($("#result .gain").textContent, m ? /总榜这一轮 .+ 分　现在 \d+ 分（上下 \d+），人类队第 1 名（共 1 人）单项榜 · 读.{2,3} · .{3,4}：\d+ 分，第 1 名（共 1 人）$/ : /总榜这一轮 .+ 分　现在 \d+ 分（上下 \d+），人类队第 1 名（共 1 人）$/); assert.doesNotMatch($("#result").textContent, /离机器队|比机器队高|让机器队也从/);
+    assert.match($("#result .gain").textContent, m ? /总榜这一轮 .+ 分　现在 \d+ 分（上下 \d+），人类队第 1 名（共 1 人）单项榜 · 读.{2,3} · .{3,4}：\d+ 分，再答 \d+ 题.*就排名次$/ : /总榜这一轮 .+ 分　现在 \d+ 分（上下 \d+），再答 10 题就排名次$/); // a place takes twenty, on every board assert.doesNotMatch($("#result").textContent, /离机器队|比机器队高|让机器队也从/);
     earned += $$(".review button").length;
     assert.equal($$(".review button").length, 11);
     for (const x of [0, 5]) { await press($$(".review button")[x]); assert.ok(shown("play")); ranked(x > 0); await press($(".leave")); assert.ok(shown("result")); }
@@ -1845,11 +1913,11 @@ async function walk(page, settle, newer = 0) {
     assert.match(clip.at(-1), /总账 \d+ 题：(还分不出谁更准|机器队更准)/);
     await press(cta("大厅"));
     assert.ok(shown("lobby"));
-    assert.match($("#topBoard .line.you").textContent, /^1.+您(题少)?\d+\d+ 题对\d+%机器队\d+%判断\d+%\d+ 胜 \d+ 平 \d+ 负$/); // what the points rest on, next to them
+    assert.match($("#topBoard .line.you").textContent, m ? /^1.+您\d+\d+ 题对\d+%机器队\d+%判断\d+%\d+ 胜 \d+ 平 \d+ 负$/ : /^—.+您题少\d+10 题对\d+%机器队\d+%判断\d+%\d+ 胜 \d+ 平 \d+ 负$/); // what the points rest on, next to them
     assert.match($("#topBoard .line.boss").textContent, /^擂主机器队\d+ 题\d+ 胜 \d+ 平 \d+ 负按轮胜率\d+%$/); // no place and no points
-    assert.doesNotMatch($("#topBoard .line.top1").textContent, /擂主/); // one champion
+    if (m) assert.doesNotMatch($("#topBoard .line.top1").textContent, /擂主/); else assert.deepEqual([$("#topBoard .line.top1"), $$("#topBoard .line.faint").length], [null, 1]); // one champion; nobody is the first with ten answers
     if (!m) { await press($("#topBoard .line.you")); assert.match($("#topBoard .line-more").textContent, /玩法答了正确率机器队同题判断.*读(铳牌|听牌|手役|手牌|山存量|打点) · (四选一|单项填空|一点读|谁听牌|差几步|真假染手)\d+ 题\d+%\d+%\d+%.*真中没中占 \d+%.*总账比了 \d+ 题/); await press($("#topBoard .line.you")); assert.equal($("#topBoard .line-more"), null); }
-    assert.match($("#tallyAll").textContent, /榜首您.*人类队第 1 名。.*积分只给人排名，机器队不参加。/);
+    assert.match($("#tallyAll").textContent, m ? /榜首您.*人类队第 1 名。.*积分只给人排名，机器队不参加。/ : /榜首答满 20 题才排名次还空着您.*再答 10 题就排名次。.*积分只给人排名，机器队不参加。/);
   }
   assert.doesNotMatch($("body").textContent, /\d,\d{3}/); // no thousands separators in Chinese
   for (const tick of page.ticks) tick(); // the front page looks after itself
@@ -1881,7 +1949,7 @@ async function walk(page, settle, newer = 0) {
   const names = $$(".modes b").map((x) => x.textContent), sums = $$(".modes strong").map((x) => x.textContent);
   assert.deepEqual(Object.keys(alone).map((name) => sums[names.findIndex((x) => x.startsWith(name))]), Object.values(alone));
   const every = newer ? 12 : 5; // the first pass has the five older kinds only
-  assert.equal(($(".modes").textContent.match(/单项第 1 名/g) || []).length, every);
+  assert.equal(($(".modes").textContent.match(/单项第 1 名|再答 [^，]+(，其中[^，]+)?排单项名次/g) || []).length, every);
   assert.equal($$(".rounds button").length, ROUNDS.length);
   assert.equal($$(".modes > div").length || $$(".modes b").length, every);
   await press($$(".rounds button")[3]);
@@ -1962,7 +2030,7 @@ test("when the scoring of a kind is ready, the answers people have already given
   try {
     h.newBank(items.map((x) => ({ ...x, k: { ...x.k, p: x.q.options.map((o) => (o === x.a.machine ? 0.5 : 0.15)), low: 0.35, high: 0.5 } })));
     const { player, machine } = await h.get("status");
-    assert.ok(player.answered === 10 && player.points > 1500 && player.rank === 1 && machine.answered === 10 && player.ledger.n === 10);
+    assert.ok(player.answered === 10 && player.points > 1500 && player.why === "few" && machine.answered === 10 && player.ledger.n === 10);
     assert.ok(h.db.prepare("SELECT chance FROM arena_answers").all().every((x) => x.chance > 0));
     assert.equal((await h.get(`round?id=${over.roundId}`)).over.closed.length, 10);
   } finally { core.SCORED.pop(); delete core.LADDER.SHARE.value; }
@@ -2265,7 +2333,7 @@ test("the page says why, to whoever opens it: after an answer there is the answe
     assert.match(shown_, /您(对了|错了)/); assert.match(shown_, /听/); assert.match(shown_, /看解释|收起解释/); assert.match(shown_, /下一题/); assert.doesNotMatch(shown_, /照场上的线索|为什么|依据|单项榜|总榜|真中没中/); assert.ok($("#ask .ladder span").textContent.length <= 24, $("#ask .ladder span").textContent);
     const words = $("#ask .score-of").textContent, lost = /机器队估的，最大的有 (\d+)%，您选的(?: (\d+)|不到 1)%，差(将近)? ?(\d+) 个百分点/.exec(words);
     if (lost) assert.equal(lost[1] - (lost[2] || 0), Number(lost[4]), words); if (/差得越多/.test(words)) assert.ok(lost, words);
-    assert.match($("#ask .odds").textContent, /您选的.*%/); assert.match($("#ask .score-of .notes").textContent, /^单项榜 · 读铳牌 · 单项填空：再答 \d+ 题.*上榜总榜 \d+ 分[+−]\d+　人类队第 1 名(↑\d+)?$/); assert.doesNotMatch(words, /机器队这题|离机器队/); assert.match(words, /选得好不好 [+−±]\d+真中没中 [+−±]\d+/); assert.doesNotMatch(words, /NaN|undefined/);
+    assert.match($("#ask .odds").textContent, /您选的.*%/); assert.match($("#ask .score-of .notes").textContent, /^单项榜 · 读铳牌 · 单项填空：再答 \d+ 题.*上榜总榜 \d+ 分[+−]\d+　再答 \d+ 题就排名次$/); assert.doesNotMatch(words, /机器队这题|离机器队/); assert.match(words, /选得好不好 [+−±]\d+真中没中 [+−±]\d+/); assert.doesNotMatch(words, /NaN|undefined/);
     assert.equal(button.textContent, more.hidden ? "看解释" : "收起解释"); assert.equal(button.getAttribute("aria-expanded"), String(!more.hidden)); seen.push(!more.hidden); if (seen.length === 2 || seen.length === 4) { button.click(); assert.equal(more.hidden, seen.length === 4); assert.equal(button.textContent, more.hidden ? "看解释" : "收起解释"); }
     find(/下一题/).click(); await settle(); assert.equal($("#more"), null); // the next question starts clean
   }
@@ -2429,12 +2497,12 @@ test("the board of one kind on the front page: chosen once, it is still there af
   let page = await visit();
   await page.tab("读铳牌"); // the first kind of it is on top
   assert.match(page.board(), /^单项榜 · 读铳牌 · 四选一.*擂主机器队等人来打擂还没有人上这张榜。一共答满 10 题，立直、副露各至少 4 题就上榜，打一轮就够。$/);
-  assert.match(await page.round(["读铳牌", "四选一"]), /单项榜 · 读铳牌 · 四选一：\d+ 分，第 1 名（共 1 人）$/);
-  assert.match(page.board(), /^单项榜 · 读铳牌 · 四选一.*一共 1 人.*您题少\d+立直5 题副露5 题对/); // no waiting for the next look at the server
+  assert.match(await page.round(["读铳牌", "四选一"]), /，再答 10 题就排名次单项榜 · 读铳牌 · 四选一：\d+ 分，再答 10 题，其中立直、副露各至少 3 题，就排名次$/);
+  assert.match(page.board(), /^单项榜 · 读铳牌 · 四选一.*一共 1 人，都还没答够，先不排名次.*—逍遥雀士.{4}您题少\d+立直5 题副露5 题对/); // no waiting for the next look at the server
   page = await visit(); // the page opened again
   assert.match(page.board(), /^单项榜 · 读铳牌 · 四选一.*一共 1 人.*您题少\d+立直5 题副露5 题对/);
-  await page.round(["读铳牌", "四选一"]);
-  assert.match(page.board(), /您\d+立直10 题副露10 题对/); assert.doesNotMatch(page.board(), /您题少/);
+  assert.match(await page.round(["读铳牌", "四选一"]), /，人类队第 1 名（共 1 人）单项榜 · 读铳牌 · 四选一：\d+ 分，第 1 名（共 1 人）$/);
+  assert.match(page.board(), /一共 1 人机器队|一共 1 人总榜/); assert.match(page.board(), /1逍遥雀士.{4}您\d+立直10 题副露10 题对/); assert.doesNotMatch(page.board(), /您题少/);
   // three answers and a round given up are not enough for the board of another kind (the question left open is wrong, but no answer of his);
   // he is told how many are missing
   assert.match(await page.round(["读听牌", "四选一"], 3), /单项榜 · 读听牌 · 差几步：再答 7 题就上榜$/);

@@ -177,6 +177,11 @@ button.line:hover { border-color: var(--accent); }
 .line.top1 .theirs, .line.top1 .rounds { color: #7b6a3c; }
 .line.top2 i { background: #c5cdd1; color: #2a3236; }
 .line.top3 i { background: #d5a882; color: #3b2412; }
+/* 题少的：照积分占个位置，不排名次，比排了名次的浅一点 */
+.line.faint { border-color: color-mix(in srgb, var(--line) 62%, transparent); background: color-mix(in srgb, var(--panel) 55%, transparent); color: color-mix(in srgb, var(--ink) 52%, var(--muted)); }
+.line.faint i { background: none; }
+.line.faint b, .line.faint strong { font-weight: 600; }
+.line.faint strong { font-size: 16px; }
 .line.you { border-color: #1f7a63; box-shadow: inset 0 0 0 1px #1f7a63; }
 .line.you:not(.top1) { background: #d5efe4; }
 .line.you:not(.top1) .theirs, .line.you:not(.top1) .rounds { color: #42564d; }

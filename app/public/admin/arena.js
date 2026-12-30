@@ -164,7 +164,7 @@
   }
   function stateOf(x) {
     if (x.excluded) return ["全站剔除", "late"]; if (x.review === "auto") return ["成绩异常，等复核", "bad"]; if (x.review === "hide") return ["您下榜的", "late"]; if (!x.answered) return ["还没答题", "even"];
-    if (x.why === "review") return ["同一人被查，连带下榜", "late"]; if (x.why === "other") return ["同一人的另一个号在榜", "even"]; return ["在榜" + (x.review === "clear" ? "，已放行" : ""), "you"];
+    if (x.why === "review") return ["同一人被查，连带下榜", "late"]; if (x.why === "other") return ["同一人的另一个号在榜", "even"]; if (x.why === "few") return ["在榜，题少不排名次" + (x.review === "clear" ? "，已放行" : ""), "even"]; return ["在榜" + (x.review === "clear" ? "，已放行" : ""), "you"];
   }
 
   // ---------- 选手 ----------

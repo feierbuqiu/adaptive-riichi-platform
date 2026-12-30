@@ -106,6 +106,7 @@ for (const what of ROUNDS) {
   else { assert.equal(over.fair, null); fought[theme] = (fought[theme] || 0) + 1; const { all, own } = await get(`modes?mode=${theme}`); assert.ok(own.rounds === fought[theme] && all.rounds >= own.rounds && own.n >= 10 * own.rounds, `${theme}: ${JSON.stringify(own)}`); }
   assert.deepEqual([over.mode, over.modes], [kinds.length === 1 ? kinds[0] : "mix", kinds.length > 1 && kinds.length < core.ALL.length ? kinds : null]);
   assert.equal(now.machine.points, now.ladder.machinePoints);
+  assert.deepEqual([now.player.rank === null, now.player.more, now.ladder.rank], [now.player.answered < core.FEW, Math.max(0, core.FEW - now.player.answered), now.player.rank], "a place takes twenty answers");
   // the best answer there is: right, it never costs more than a rounding; wrong, it can cost a little, to people and to the machine team alike
   over.closed.forEach((x, i) => { if (!x.passed && x.counted && core.scored(x.question.mode) && JSON.stringify(x.answer) === JSON.stringify(x.truth.machine)) assert.ok(x.gain >= (core.earnsPass(x.question.mode, x.points) ? -2 : -40), `${mode} ${i}: the machine team's own answer cost ${x.gain}`); });
   console.log(`${mode}: ${over.standing.mine} to ${over.standing.machine}, ${now.player.points} points against ${now.machine.points}, ${passes} passed, ${blind} safe tiles picked`);
@@ -123,9 +124,12 @@ console.log(`champion: ${lobby.machine.points} before, ${mine.machine.points} af
 cookie = own;
 const record = await get("record");
 assert.equal(record.rounds.length, ROUNDS.length);
-const list = await get("board"), listed = list.top.filter((x) => x.you);
+const list = await get("board"), listed = list.top.filter((x) => x.you), placed = list.top.filter((x) => x.rank !== null);
 assert.ok(listed.length === 1 || (listed.length === 0 && list.player.rank >= 10), "the player's own place"); // the list shows ten places
-assert.ok(list.player.rank >= 1 && list.top[0].rank === 1 && !list.top.some((x) => x.machine), "the places are for people, from the first one on");
+// a place takes FEW answers: whoever has them is numbered from 1 on, the others are listed between them without a number
+assert.ok(list.player.rank >= 1 && placed[0].rank === 1 && placed.length === Math.min(10, list.placed) && placed.every((x, i) => x.answered >= core.FEW && (!i || x.rank >= placed[i - 1].rank)), "the places are for whoever has answered enough, from the first one on");
+assert.ok(list.top.every((x, i) => !x.machine && (x.rank !== null || x.answered < core.FEW) && (!i || list.top[i - 1].points >= x.points)), "the others are listed where their points put them, without a place; the machine team is not among them");
+assert.ok(list.placed <= list.players && list.player.rank <= list.placed, "how many are ranked");
 assert.ok(list.champion.machine === (list.beaten === 0), "the machine team is the champion unless the account names somebody better");
 assert.equal((await call("GET", "/api/admin/arena/summary")).status === 200, false, "the owner's page must not be open");
 console.log("ARENA_WALK_OK");
