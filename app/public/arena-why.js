@@ -110,8 +110,8 @@
   /* 被别家吃碰走的，牌河里数不到，也算他打过的：数在里面的时候写明 */
   function plus(cuts) { return cuts.some(function (c) { return c.taken; }) ? "（连被吃碰走的）" : ""; }
   function count(cuts) { return cuts.length ? "打过 " + cuts.length + " 张" + plus(cuts) : "一张都没打过"; }
-  /* 筋剩几条。list 是每条小的那一头；五条以内的写出是哪几条 */
-  function left(list, few) { return list.length ? (list.length < few ? "只剩 " : "还剩 ") + list.length + " 条" + (list.length < 6 ? "：" + list.map(function (t) { return (m9(t) + 1) + "-" + name(t + 3); }).join("、") : "") : "一条都没有了"; }
+  /* 筋剩几条。list 是每条小的那一头；五条以内的写出是哪几条。不说“只剩”：同样的局面里，四条也可能算多的 */
+  function left(list) { return list.length ? "还剩 " + list.length + " 条" + (list.length < 6 ? "：" + list.map(function (t) { return (m9(t) + 1) + "-" + name(t + 3); }).join("、") : "") : "一条都没有了"; }
   /* 字牌对他是什么 */
   function honor(k, s) { return s.worth[k] > 0 ? (k > 30 ? "役牌" : "他的役牌") : "他的客风"; }
   /* 一种牌他是什么时候打的。end 是数到第几张为止，算第几级只看到那里；late 是最近三张怎么说（不分的不给），early 是先看前五张还是先看最近三张。
@@ -218,11 +218,14 @@
     /* 两张合起来归在哪一档。lead 是挨着它的两张（照牌河先看有没有最近三张里的），别的先看有没有前五张里的 */
     function pairBand(l, lead) { return ["", "有一张打过就算，都不在前五张里" + (reach ? "" : "，也不在最近三张里"), "有一张在前五张里打过就算" + (lead && !reach ? "，没有最近三张里才打的" : ""), lead ? "有一张是最近三张里才打的就算" : "前五张里没有，有一张在最近三张里打过就算"][l]; }
     function broken(l, head, list, tail) { var x = told((solo ? "它旁边的 " : head) + names(list) + (solo ? "" : tail || ""), list.map(function (t) { return moment(w, t, reach ? end - 1 : end, reach ? "" : "最近三张里", true); }), till, said); return fact(l, x.say, x.on, "", list.length > 1 ? pairBand(l % 4, l > 3) : ""); }
+    /* 两边里只说了一边的：另一边怎么算，写在次数旁边，不然会以为另一边打过、或者没打过 */
+    function aside(f, words) { f.band = (f.band ? f.band + "；" : "") + words; }
     var sides = good2.map(function (x) { return { tiles: x, s: level(x) }; }).sort(function (x, y) { return x.s - y.s; }), next = [move(k, -1), move(k, 1)].filter(function (t) { return t >= 0; }), a, c;
     if (!num(k)) V.broke = fact(9, "");
-    else if (sides.length) V.broke = broken(sides[0].s, sides.length > 1 ? "两面听它，" : "两面听它，手里要有 ", sides[0].tiles, sides.length > 1 ? " 这一边" : "");
+    else if (sides.length) { V.broke = broken(sides[0].s, sides.length > 1 ? "两面听它，" : "两面听它，手里要有 ", sides[0].tiles, sides.length > 1 ? " 这一边" : ""); if (sides.length > 1) aside(V.broke, sides[0].s ? "另一边也打过" : "另一边打没打过，不分"); }
     else V.broke = broken(4 + Math.max.apply(null, next.map(function (t) { return level([t]); })), "挨着它的 ", next);
-    V.broke2 = sides.length > 1 ? broken(sides[1].s, "两面听它，", sides[1].tiles, " 这一边") : fact(9, lines < 2 ? "" : bad2.length > 1 ? "两面听它，两边都凑不出来：" + bad2.map(rest).join("；") : (solo ? "它旁边的 " : "两面听它，") + rest(bad2[0]).replace("，", solo ? "，" : " 这一边，"));
+    if (sides.length > 1) { V.broke2 = sides[1].s ? broken(sides[1].s, "两面听它，", sides[1].tiles, " 这一边") : broken(0, "两面听它，两边要的 ", sides[0].tiles.concat(sides[1].tiles).sort(function (x, y) { return x - y; })); if (sides[1].s) aside(V.broke2, "另一边打没打过，不分"); }
+    else V.broke2 = fact(9, lines < 2 ? "" : bad2.length > 1 ? "两面听它，两边都凑不出来：" + bad2.map(rest).join("；") : (solo ? "它旁边的 " : "两面听它，") + rest(bad2[0]).replace("，", solo ? "，" : " 这一边，"));
     if (up !== dn && num(k)) { a = move(k, up ? -1 : 1); c = line(up ? k + 3 : k - 3); c = (both ? "它只剩 " : "它的两面只有 ") + c + " 这一头，外侧"; V.behind = a < 0 ? fact(0, c + "没有牌了") : broken(level([a]), c + "的 ", [a]); if (!V.behind.l && !solo) V.behind.band = "外侧没有牌、有牌他没打过的都算"; } else V.behind = fact(9, "");
     if (reach) { a = w.cuts[end - 1]; V.decl = fact(facing(a.k, k) + (a.hand ? 0 : 13), "宣言牌是" + (a.hand ? "手切" : "摸切") + "的" + cutIs(a.k, k, gone1(a)), [a.at]); }
     /* 筋是谁打出来的、什么时候：0 无筋，1 他前五张里打的，2 他第五张以后打的，3 宣言牌，4 不是他宣言以前打的，5 两边都过了 */
@@ -233,8 +236,9 @@
       if (!gone(t) && !gone(t + 3) && un[t + 1] > 0 && un[t + 2] > 0) alive.push(t);
       if (!gone(t) && !gone(t + 3) && (reach || !w.left[t] && !w.left[t + 3]) && un[t + 1] * un[t + 2] >= 4 && !prior(t + 1) && !prior(t + 2)) good.push(t);
     }
-    V.lines = fact(bins(alive.length, [4, 6, 8, 10, 12, 14]), (solo ? "桌面上" : "") + "没排除的筋，" + left(alive, 6), [], "两头没过、中间也凑得出来的，算没排除；别家打过的，只算他" + (reach ? "立直" : "最后一次手切") + "以后的。" + (num(k) || solo ? "" : "数牌上能听的越少，听字牌的就越多。"), bandOf(alive.length, [4, 6, 8, 10, 12, 14], "条"));
-    V.good = fact(Math.min(good.length, 11), (solo ? "桌面上" : "") + (alive.length ? "没排除的筋 " + alive.length + " 条里，最像他在等的" + (good.length ? "有 " + good.length + " 条" + (good.length < 6 ? "：" + good.map(function (t) { return (m9(t) + 1) + "-" + name(t + 3); }).join("、") : "") : "一条都没有") : "没排除的筋一条都没有，更谈不上像他在等的"), [], "最像的，要中间两张" + till + "他自己没打过，没见到的枚数乘起来有 4 种以上" + (reach ? "" : "；两头" + upper(q, seat) + "从他第一次副露以后也没打过（被他吃碰走的不算）") + "。" + (good.some(function (t) { return decl === t + 1 || decl === t + 2; }) ? name(decl) + " 是宣言牌，不算在“打过”里。" : ""), cap(good.length, 11, "条"));
+    V.lines = fact(bins(alive.length, [4, 6, 8, 10, 12, 14]), (solo ? "桌面上" : "") + "没排除的筋，" + left(alive), [], "两头没过、中间也凑得出来的，算没排除；别家打过的，只算他" + (reach ? "立直" : "最后一次手切") + "以后的。" + (num(k) || solo ? "" : "数牌上能听的越少，听字牌的就越多。"), bandOf(alive.length, [4, 6, 8, 10, 12, 14], "条"));
+    V.good = fact(Math.min(good.length, 11), (solo ? "桌面上" : "") + (alive.length ? "没排除的筋 " + alive.length + " 条里，" + (good.length ? "特别像他在等的有 " + good.length + " 条" + (good.length < 6 ? "：" + good.map(function (t) { return (m9(t) + 1) + "-" + name(t + 3); }).join("、") : "") : "没有一条特别像他在等的") : "没排除的筋一条都没有，更谈不上像他在等的"), [], "两头没过、中间也凑得出来的，算没排除。特别像的，还要中间两张" + till + "他自己没打过，搭子能凑 4 种以上" + (reach ? "" : "；两头" + upper(q, seat) + "从他第一次副露以后也没打过（被他吃碰走的不算）") + "。" + (good.some(function (t) { return decl === t + 1 || decl === t + 2; }) ? name(decl) + " 是宣言牌，不算在“打过”里。" : ""), cap(good.length, 11, "条"));
+    V.lines.list = alive; V.good.list = good; /* 给网页看：哪几条的两头他其实都和不了 */
     /* 间四间：夹着这条筋的两张，他都打过 */
     function declared(y) { return (said.k === y.z - 1 || said.k === y.z + 4) && y.hit.indexOf(said.k) < 0; }
     c = [up ? k : -1, dn ? k - 3 : -1].filter(function (z) { return z >= 0 && m9(z) > 0 && m9(z) < 5; }).map(function (z) { return { z: z, hit: [z - 1, z + 4].filter(prior) }; }); a = c.filter(function (y) { return y.hit.length > 1; })[0];
@@ -245,6 +249,9 @@
     }
     return V;
   }
+
+  /* 别家打过、他没和的，作不作数：1 他碰了役牌，或者副露里已经亮全了一个役，和哪张都有役；2 副露全是二到八；3 两样都不是 */
+  function standing(q) { var w = walk(q, q.target[0]); return made(w) ? 1 : meldFacts(w, seatOf(q, w, q.target[0])).fan; }
 
   /* 他手里有没有 */
   function hold(q, seat, k, b, w) {
@@ -396,7 +403,7 @@
   /* 上面那一条说成一句话，每一种听法都交代：搭子（两面、嵌张、边张）为什么不成，单骑、双碰为什么不成。说到的牌写出来 */
   function deadSay(q, tile) {
     var kind = whyDead(q, tile), b = board(q), un = b.un, w = walk(q, q.target[0]), t = k34(tile), gone = {}, bad = {}, i, a, pair, lack, back;
-    if (kind === "yaku") return "和了没有役";
+    if (kind === "yaku") return w.calls.length > 3 ? "和了没有役" : "配得出来的听法，不是振听就是没有役"; /* 有役的听法也可能有：456 三色听 4、7，可是他打过 7；单骑有三色，可是没有第二枚能打给他 */
     if (w.calls.length < 4 && num(t)) for (i = -2; i <= 0; i += 1) {
       a = move(t, i); if (a < 0 || move(a, 2) < 0) continue;
       pair = [a, a + 1, a + 2].filter(function (k) { return k !== t; }); lack = pair.filter(function (k) { return !un[k]; });
@@ -435,5 +442,5 @@
     d = open.map(function (_, i) { return yes(i); });
     return q.mode === "four" || q.mode === "held" || q.mode === "who" ? whole(d.map(function (p) { return p / Math.max(1 - p, 0.001); })) : d;
   }
-  return { cannot: cannot, whyDead: whyDead, deadSay: deadSay, cellsOf: cellsOf, board: board, least: least, legal: legal, shares: shares, mixOf: mixOf, NATURE: NATURE, oneRow: oneRow, cellOf: cellOf, facts: facts, ORDER: ORDER, poolOf: poolOf, k34: k34, name: name };
+  return { cannot: cannot, standing: standing, whyDead: whyDead, deadSay: deadSay, cellsOf: cellsOf, board: board, least: least, legal: legal, shares: shares, mixOf: mixOf, NATURE: NATURE, oneRow: oneRow, cellOf: cellOf, facts: facts, ORDER: ORDER, poolOf: poolOf, k34: k34, name: name };
 });

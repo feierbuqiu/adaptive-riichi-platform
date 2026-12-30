@@ -13,6 +13,12 @@
 .arena-app .practice-nav > :first-child { justify-self: start; }
 .arena-app .practice-nav > div { text-align: center; }
 .arena-app.playing .practice-nav { display: none; }
+/* 换一屏只淡入，不挪动，放完就撤掉。总站的那一套要挪 10 个像素（transform），放完了还占着：里面固定在屏幕底下的“开擂”“回到刚才那一条”会改成贴着整块页面，手机上就掉到屏幕外面去了。
+   系统里开着“减少动态效果”的看不出来，因为动画根本不放 */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes arena-in { from { opacity: 0; } }
+  .arena-app .screen.is-active:not(#testView) { animation: arena-in .3s ease; }
+}
 .arena-app.playing .arena-shell { padding: 12px 0; }
 
 /* ===== 大厅 ===== */
@@ -459,6 +465,8 @@ button.pip { cursor: pointer; }
 .rewind { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin-top: 10px; }
 .rewind button { width: 44px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); cursor: pointer; }
 .rewind input { min-height: 0; padding: 0; border: 0; background: transparent; accent-color: var(--accent); }
+/* 跳到最后一步看线索的时候，“现在”的位置换成“回到第几步” */
+.rewind .stopped { width: auto; padding: 0 11px; border-color: var(--accent); color: var(--accent-dark); font: inherit; font-size: 13px; font-weight: 800; white-space: nowrap; }
 .rewind span { min-width: 76px; color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .legend > span { display: inline-flex; align-items: center; gap: 6px; }
@@ -821,8 +829,9 @@ table.facts-of { display: table; width: 100%; border-collapse: collapse; font-va
 .final .cta-row { grid-column: 1 / -1; justify-content: center; margin: 4px 0 0; }
 
 @media (max-width: 900px) {
-  /* 手机上从上往下：擂主和自己、没打完的一轮、榜单、起名、选玩法；“开擂”一直停在最下面 */
-  #lobby.is-active { display: flex; flex-direction: column; gap: 12px; padding-bottom: 118px; }
+  /* 手机上从上往下：擂主和自己、没打完的一轮、榜单、起名、选玩法；“开擂”一直停在最下面，页脚下面给它留着地方（arena.js 的 startBar） */
+  #lobby.is-active { display: flex; flex-direction: column; gap: 12px; }
+  .start-bar .site-foot { margin-bottom: calc(140px + env(safe-area-inset-bottom)); }
   #lobby > *, .top-board { margin: 0; }
   .front { display: contents; }
   .lobby-hero { order: 1; }
